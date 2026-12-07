@@ -1,0 +1,383 @@
+/**
+ * METROPOLITAN MANAGEMENT INTELLIGENCE - application shell v3
+ *
+ * Navigation, slideshow (with gentle auto-scroll for kiosk TVs), View
+ * Transitions between pages, and live auto-update: Google Sheets every 60 s,
+ * the sales app feed every 45 s. Every update re-runs the analysis; the page
+ * re-renders in place and numbers tween from their previous values.
+ */
+
+const App = {
+  state: {
+    page: 0,
+    playing: true,
+    slideMs: 45000,
+    elapsed: 0,
+    holdUntil: 0,
+    lastTick: 0,
+    model: null,
+    dataSig: '',
+    fieldSig: '',
+    seenActivity: new Set(),
+    sheetsSyncing: false
+  },
+  el: {},
+
+  // ------------------------------------------------------------------ boot
+  async init() {
+    const $ = id => document.getElementById(id);
+    this.el = {
+      shell: $('shell'), nav: $('nav'), indicator: $('navIndicator'), viewport: $('viewport'),
+      title: $('pageTitle'), eyebrow: $('pageEyebrow'), period: $('periodChip'),
+      sheetsChip: $('sheetsChip'), feedChip: $('feedChip'), clock: $('clock'),
+      play: $('btnPlay'), progress: $('progressBar'), count: $('pageCount'), ticker: $('tickerTrack'),
+      splash: $('splash'), splashText: $('splashText'), toast: $('toast'), settings: $('settings'), backdrop: $('backdrop')
+    };
+    this.loadPrefs();
+    this.applyTheme(this.prefs.theme);
+    this.state.slideMs = this.prefs.slideMs;
+    this.state.playing = this.prefs.autoplay;
+
+    const params = new URLSearchParams(location.search);
+    const fromHash = Views.PAGES.findIndex(p => `#/${p.id}` === location.hash);
+    if (fromHash >= 0) this.state.page = fromHash;
+    else if (params.has('page')) this.state.page = Math.max(0, Math.min(Views.PAGES.length - 1, parseInt(params.get('page'), 10) - 1 || 0));
+    if (params.has('pause')) this.state.playing = false;
+
+    UI.initTooltips();
+    UI.initSpotlight();
+    this.buildNav();
+    this.bindEvents();
+    this.tickClock();
+    setInterval(() => this.tickClock(), 1000);
+
+    // Live data: sales app feed (via server.js) and Google Sheets.
+    if (window.SalesFeedAPI) {
+      SalesFeedAPI.onUpdate(() => this.onFieldUpdate());
+      SalesFeedAPI.start();
+    }
+    const firstSync = this.syncSheets(true);
+    if (!params.has('nosplash')) {
+      this.el.splashText.textContent = 'Connecting to Google Sheets and the sales app…';
+      await Promise.race([firstSync, new Promise(r => setTimeout(r, 3500))]);
+      await new Promise(r => setTimeout(r, 300));
+    }
+    this.recompute();
+    this.renderPage({ transition: false });
+    this.el.splash.classList.add('done');
+    setInterval(() => this.syncSheets(false), 60000);
+    requestAnimationFrame(t => this.loop(t));
+  },
+
+  // ------------------------------------------------------------------ prefs
+  loadPrefs() {
+    const defaults = { theme: 'dark', slideMs: 45000, autoplay: true, collapsed: false };
+    try { this.prefs = { ...defaults, ...JSON.parse(localStorage.getItem('mmi-prefs') || '{}') }; } catch (_e) { this.prefs = defaults; }
+    if (this.prefs.collapsed) this.el.shell.classList.add('collapsed');
+  },
+  savePrefs() { try { localStorage.setItem('mmi-prefs', JSON.stringify(this.prefs)); } catch (_e) { } },
+
+  applyTheme(theme) {
+    document.documentElement.setAttribute('data-theme', theme);
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'light' ? '#eef2f8' : '#060a14');
+    const btn = document.getElementById('btnTheme');
+    if (btn) btn.innerHTML = UI.icon(theme === 'light' ? 'moon' : 'sun');
+    document.querySelectorAll('[data-theme-opt]').forEach(b => b.classList.toggle('on', b.dataset.themeOpt === theme));
+  },
+  toggleTheme() {
+    const next = this.prefs.theme === 'light' ? 'dark' : 'light';
+    this.prefs.theme = next; this.savePrefs();
+    const swap = () => this.applyTheme(next);
+    if (document.startViewTransition && !this.reducedMotion()) document.startViewTransition(swap); else swap();
+  },
+  reducedMotion() { return window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches; },
+
+  // ------------------------------------------------------------------ data
+  async syncSheets(initial) {
+    if (this.state.sheetsSyncing || typeof GoogleSheetsAPI === 'undefined') return;
+    this.state.sheetsSyncing = true;
+    document.getElementById('btnSync')?.classList.add('spin');
+    try { await GoogleSheetsAPI.syncAllSheets(); } catch (_e) { }
+    this.state.sheetsSyncing = false;
+    document.getElementById('btnSync')?.classList.remove('spin');
+    this.updateChips();
+    // The first sync can finish after the first render (slow network): apply it then.
+    if (this.state.model) this.onDataChanged('sheets');
+  },
+
+  sheetSignature() {
+    const D = DashboardData;
+    const keys = ['csbmProjectionList', 'csbmDebtorsList', 'copierCoordinatorsList', 'copierTeamLeadersList', 'copierTechniciansList', 'printerConsumablesList', 'tonerSalesList', 'amcPendingList', 'estimatePendingList', 'followUpCallsList', 'dailyCopierInvoicedList', 'dailyAmcInvoicedList', 'dailyEstimateInvoicedList', 'dailyGenerateEstimateList'];
+    return JSON.stringify(keys.map(k => D[k]));
+  },
+  fieldSignature() {
+    const s = DashboardData.salesActivity || {};
+    return `${s.state}|${s.error || ''}|${s.feed ? JSON.stringify(s.feed) : ''}`;
+  },
+
+  recompute() {
+    this.state.model = Analytics.analyze(DashboardData);
+    this.state.dataSig = this.sheetSignature();
+    this.state.fieldSig = this.fieldSignature();
+    this.updateTicker();
+    this.updateNavBadges();
+    this.updateChips();
+  },
+
+  onFieldUpdate() {
+    this.updateChips();
+    if (!this.state.model) return;
+    this.onDataChanged('field');
+  },
+
+  onDataChanged(source) {
+    const sheetSig = this.sheetSignature();
+    const fieldSig = this.fieldSignature();
+    const changed = sheetSig !== this.state.dataSig || fieldSig !== this.state.fieldSig;
+    if (!changed) return;
+    const fieldOnly = sheetSig === this.state.dataSig;
+    this.recompute();
+    const page = Views.PAGES[this.state.page];
+    const usesField = ['overview', 'field', 'champions', 'insights'].includes(page.id);
+    if (!fieldOnly || usesField) {
+      this.renderPage({ transition: false, refresh: true });
+      this.toast(source === 'field' ? 'Sales app activity updated' : 'Google Sheets data updated');
+    }
+  },
+
+  // ------------------------------------------------------------------ nav
+  buildNav() {
+    this.el.nav.insertAdjacentHTML('beforeend', Views.PAGES.map((p, i) => `
+      <button class="nav-item" data-page="${i}" title="${p.title} (${i + 1})">
+        ${UI.icon(p.icon)}<span class="nav-label">${p.title}</span>
+        ${p.live ? '<span class="nav-live" hidden></span>' : ''}${p.id === 'insights' ? '<span class="nav-badge" hidden></span>' : ''}
+      </button>`).join(''));
+    this.el.nav.querySelectorAll('.nav-item').forEach(b => b.addEventListener('click', () => {
+      this.go(parseInt(b.dataset.page, 10));
+      this.el.shell.classList.remove('nav-open'); this.el.backdrop.classList.remove('show');
+    }));
+  },
+  moveIndicator() {
+    const active = this.el.nav.querySelector(`.nav-item[data-page="${this.state.page}"]`);
+    this.el.nav.querySelectorAll('.nav-item').forEach(b => b.classList.toggle('active', b === active));
+    if (active) {
+      this.el.indicator.style.transform = `translateY(${active.offsetTop}px)`;
+      this.el.indicator.style.height = `${active.offsetHeight}px`;
+      active.scrollIntoView({ block: 'nearest' });
+    }
+  },
+  updateNavBadges() {
+    const m = this.state.model; if (!m) return;
+    const badge = this.el.nav.querySelector('.nav-badge');
+    if (badge) { badge.hidden = !m.score.critical; badge.textContent = m.score.critical; }
+    const live = this.el.nav.querySelector('.nav-live');
+    if (live) live.hidden = !m.field.available;
+  },
+
+  // ------------------------------------------------------------------ render
+  go(i, dir = null) {
+    const n = Views.PAGES.length;
+    const next = ((i % n) + n) % n;
+    if (next === this.state.page && this.el.viewport.childElementCount) return;
+    this.state.page = next;
+    this.state.elapsed = 0;
+    this.renderPage({ transition: true });
+  },
+  next() { this.go(this.state.page + 1); },
+  prev() { this.go(this.state.page - 1); },
+
+  renderPage({ transition = true, refresh = false } = {}) {
+    const page = Views.PAGES[this.state.page];
+    const m = this.state.model;
+    let html;
+    try { html = Views.render(page, m); } catch (e) {
+      // One bad row must never freeze the wall display: show a notice and keep cycling.
+      console.error('Render failed for', page.id, e);
+      html = `<div class="view"><div class="card span-12"><h3>${UI.esc(page.title || page.id)}</h3><p class="muted">This page could not be drawn from the current data (${UI.esc(e.message)}). It will retry on the next refresh.</p></div></div>`;
+    }
+    const vp = this.el.viewport;
+
+    const apply = () => {
+      const keepScroll = refresh ? vp.scrollTop : 0;
+      vp.classList.toggle('is-refresh', refresh);
+      vp.innerHTML = html;
+      vp.scrollTop = keepScroll;
+      this.afterRender(vp, refresh);
+      if (refresh) requestAnimationFrame(() => requestAnimationFrame(() => vp.classList.remove('is-refresh')));
+    };
+
+    // header
+    if (!refresh) {
+      this.el.eyebrow.textContent = page.eyebrow;
+      this.el.title.innerHTML = `<span class="swap">${UI.esc(page.title)}</span>`;
+      document.title = `${page.title} · Metropolitan MI`;
+      try { history.replaceState(null, '', `${location.pathname}${location.search}#/${page.id}`); } catch (_e) { }
+      this.moveIndicator();
+      this.el.count.textContent = `${this.state.page + 1} / ${Views.PAGES.length}`;
+    }
+
+    if (transition && document.startViewTransition && !this.reducedMotion()) document.startViewTransition(apply);
+    else apply();
+  },
+
+  afterRender(root, refresh) {
+    UI.loadAvatars(root);
+    UI.animateCounts(root, { fromPrevious: refresh });
+    root.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => {
+      const i = Views.PAGES.findIndex(p => p.id === b.dataset.go);
+      if (i >= 0) this.go(i);
+    }));
+    // highlight sales-app activity that wasn't on screen before
+    const fresh = [];
+    root.querySelectorAll('.feed-item[data-act]').forEach(it => {
+      const k = it.dataset.act;
+      if (this.state.seenActivity.size && !this.state.seenActivity.has(k)) fresh.push(it);
+      this.state.seenActivity.add(k);
+    });
+    if (refresh) fresh.forEach(it => it.classList.add('is-new'));
+  },
+
+  // ------------------------------------------------------------------ chips, clock, ticker
+  tickClock() {
+    const now = Date.now();
+    this.el.clock.innerHTML = `<strong>${UI.colomboTime(now, { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</strong><span class="k chip-label">${UI.colomboTime(now, { weekday: 'short', day: 'numeric', month: 'short' })}</span>`;
+    if (now % 5000 < 1000) this.updateChips();
+  },
+
+  updateChips() {
+    const s = DashboardData.sheetsSyncState || {};
+    const sc = this.el.sheetsChip;
+    const ok = s.status === 'GREEN' || s.status === 'ORANGE';
+    sc.className = `chip ${s.status === 'GREEN' ? 'ok' : s.status === 'ORANGE' ? 'warn' : 'bad'}`;
+    sc.innerHTML = `<span class="dot"></span><span class="k chip-label">Sheets</span><strong>${ok ? UI.secondsAgo(s.lastSuccessTimestamp) : s.status === 'BASELINE' ? 'connecting' : 'offline data'}</strong>`;
+    sc.setAttribute('data-tip', ok ? `Google Sheets: ${s.successCount} of ${s.totalGids} tabs synced. Auto-sync every 60 s.` : 'Google Sheets could not be reached. Showing the last saved data.');
+
+    const f = DashboardData.salesActivity || {};
+    const fc = this.el.feedChip;
+    const feedOk = f.state === 'live' && f.feed;
+    fc.className = `chip ${feedOk ? 'ok' : f.feed ? 'warn' : f.state === 'loading' ? '' : 'bad'}`;
+    fc.innerHTML = `<span class="dot"></span><span class="k chip-label">Sales app</span><strong>${feedOk ? 'live' : f.feed ? 'reconnecting' : f.state === 'loading' ? 'connecting' : 'offline'}</strong>`;
+    fc.setAttribute('data-tip', UI.esc(f.error || (feedOk ? 'Live visits and calls from the mobile sales app. Updates every 45 s.' : 'Waiting for the sales app feed.')));
+
+    const m = this.state.model;
+    if (m) this.el.period.innerHTML = `<span class="k chip-label">Period</span><strong>${m.period.monthName} ${m.period.year}</strong><span class="k">day ${m.period.day}/${m.period.daysInMonth}</span>`;
+  },
+
+  updateTicker() {
+    const m = this.state.model;
+    if (!m || !this.el.ticker) return;
+    const items = m.insights.map(i => `<span class="tick sev-${i.severity}"><span class="d"></span><b>${UI.esc(i.title)}</b> ${UI.esc(i.text.split('. ')[0])}.</span>`).join('');
+    this.el.ticker.innerHTML = items + items; // duplicated for a seamless loop
+    this.el.ticker.style.setProperty('--dur', `${Math.max(40, m.insights.length * 9)}s`);
+  },
+
+  toast(text) {
+    const t = this.el.toast;
+    t.innerHTML = `<span class="dot"></span>${UI.esc(text)}`;
+    t.classList.add('show');
+    clearTimeout(this._toastT);
+    this._toastT = setTimeout(() => t.classList.remove('show'), 2600);
+  },
+
+  // ------------------------------------------------------------------ slideshow loop
+  loop(t) {
+    const dt = this.state.lastTick ? Math.min(100, t - this.state.lastTick) : 0;
+    this.state.lastTick = t;
+    const held = Date.now() < this.state.holdUntil || document.hidden;
+    if (this.state.playing && !held) {
+      this.state.elapsed += dt;
+      const p = Math.min(1, this.state.elapsed / this.state.slideMs);
+      this.el.progress.style.transform = `scaleX(${p})`;
+      // kiosk: glide long pages down during the middle of the slide
+      const vp = this.el.viewport;
+      const room = vp.scrollHeight - vp.clientHeight;
+      if (room > 40 && innerWidth > 860) {
+        const k = Math.min(1, Math.max(0, (p - 0.2) / 0.6));
+        const eased = k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+        vp.scrollTop = room * eased;
+      }
+      if (this.state.elapsed >= this.state.slideMs) this.next();
+    } else if (!this.state.playing) {
+      this.el.progress.style.transform = 'scaleX(0)';
+    }
+    requestAnimationFrame(tt => this.loop(tt));
+  },
+  setPlaying(on) {
+    this.state.playing = on;
+    this.prefs.autoplay = on; this.savePrefs();
+    this.el.play.innerHTML = UI.icon(on ? 'pause' : 'play');
+    this.el.play.setAttribute('aria-label', on ? 'Pause slideshow' : 'Play slideshow');
+    document.querySelectorAll('[data-auto-opt]').forEach(b => b.classList.toggle('on', (b.dataset.autoOpt === 'on') === on));
+  },
+  hold(ms = 30000) { this.state.holdUntil = Date.now() + ms; },
+
+  // ------------------------------------------------------------------ events
+  bindEvents() {
+    const on = (id, ev, fn) => document.getElementById(id)?.addEventListener(ev, fn);
+    on('btnPrev', 'click', () => { this.prev(); this.hold(); });
+    on('btnNext', 'click', () => { this.next(); this.hold(); });
+    on('btnPlay', 'click', () => this.setPlaying(!this.state.playing));
+    on('btnTheme', 'click', () => this.toggleTheme());
+    on('btnFull', 'click', () => this.toggleFullscreen());
+    on('btnSync', 'click', () => { this.syncSheets(false); if (window.SalesFeedAPI) { clearTimeout(SalesFeedAPI.timerId); SalesFeedAPI.poll(); } });
+    on('btnCollapse', 'click', () => {
+      this.el.shell.classList.toggle('collapsed');
+      this.prefs.collapsed = this.el.shell.classList.contains('collapsed'); this.savePrefs();
+      setTimeout(() => this.moveIndicator(), 460);
+    });
+    on('btnMenu', 'click', () => { this.el.shell.classList.add('nav-open'); this.el.backdrop.classList.add('show'); });
+    on('backdrop', 'click', () => { this.el.shell.classList.remove('nav-open'); this.el.backdrop.classList.remove('show'); this.closeSettings(); });
+    on('btnSettings', 'click', e => { e.stopPropagation(); this.toggleSettings(); });
+    document.addEventListener('click', e => { if (!e.target.closest('#settings') && !e.target.closest('#btnSettings')) this.closeSettings(); });
+
+    this.el.settings.querySelectorAll('[data-theme-opt]').forEach(b => b.addEventListener('click', () => {
+      this.prefs.theme = b.dataset.themeOpt; this.savePrefs(); this.applyTheme(this.prefs.theme);
+    }));
+    this.el.settings.querySelectorAll('[data-slide-opt]').forEach(b => b.addEventListener('click', () => {
+      this.state.slideMs = this.prefs.slideMs = parseInt(b.dataset.slideOpt, 10) * 1000; this.savePrefs();
+      this.el.settings.querySelectorAll('[data-slide-opt]').forEach(x => x.classList.toggle('on', x === b));
+    }));
+    this.el.settings.querySelectorAll('[data-auto-opt]').forEach(b => b.addEventListener('click', () => this.setPlaying(b.dataset.autoOpt === 'on')));
+    this.el.settings.querySelectorAll('[data-slide-opt]').forEach(x => x.classList.toggle('on', parseInt(x.dataset.slideOpt, 10) * 1000 === this.state.slideMs));
+    this.setPlaying(this.state.playing);
+
+    // a person using the screen pauses the slideshow for a while
+    ['pointerdown', 'wheel', 'touchstart'].forEach(ev => this.el.viewport.addEventListener(ev, () => this.hold(), { passive: true }));
+
+    document.addEventListener('keydown', e => {
+      if (e.target.closest('input, textarea, select')) return;
+      const k = e.key;
+      if (k === 'ArrowRight') { this.next(); this.hold(); }
+      else if (k === 'ArrowLeft') { this.prev(); this.hold(); }
+      else if (k === ' ') { e.preventDefault(); this.setPlaying(!this.state.playing); }
+      else if (k === 't' || k === 'T') this.toggleTheme();
+      else if (k === 'f' || k === 'F') this.toggleFullscreen();
+      else if (k === 'r' || k === 'R') document.getElementById('btnSync')?.click();
+      else if (/^[1-9]$/.test(k) && parseInt(k, 10) <= Views.PAGES.length) { this.go(parseInt(k, 10) - 1); this.hold(); }
+      else if (k === 'Escape') { this.closeSettings(); this.el.shell.classList.remove('nav-open'); this.el.backdrop.classList.remove('show'); }
+    });
+    window.addEventListener('hashchange', () => {
+      const i = Views.PAGES.findIndex(p => `#/${p.id}` === location.hash);
+      if (i >= 0 && i !== this.state.page) this.go(i);
+    });
+    window.addEventListener('resize', () => this.moveIndicator());
+  },
+
+  toggleSettings() {
+    const s = this.el.settings;
+    if (s.classList.contains('open')) return this.closeSettings();
+    const r = document.getElementById('btnSettings').getBoundingClientRect();
+    s.style.top = `${r.bottom + 10}px`;
+    s.style.right = `${Math.max(12, innerWidth - r.right)}px`;
+    s.classList.add('open');
+  },
+  closeSettings() { this.el.settings.classList.remove('open'); },
+
+  toggleFullscreen() {
+    if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => { });
+    else document.exitFullscreen?.();
+  }
+};
+
+window.App = App;
+document.addEventListener('DOMContentLoaded', () => App.init());

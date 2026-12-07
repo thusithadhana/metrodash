@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#060a14">
+  <meta name="description" content="Metropolitan Management Intelligence: live performance, field sales and auto-analysed insights.">
+  <title>Metropolitan MI</title>
+  <link rel="icon" type="image/png" href="assets/images/metrologo.png">
+  <link rel="preload" href="assets/fonts/plus_jakarta_sans.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="stylesheet" href="assets/css/app.css">
+  <script>
+    // Apply the saved theme before first paint (no flash).
+    try { var p = JSON.parse(localStorage.getItem('mmi-prefs') || '{}'); if (p.theme) document.documentElement.setAttribute('data-theme', p.theme); } catch (e) { }
+  </script>
+</head>
+<body>
+  <div class="aurora" aria-hidden="true">
+    <div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div><div class="grid-lines"></div>
+  </div>
+
+  <!-- Splash -->
+  <div id="splash" class="splash" role="status" aria-live="polite">
+    <div class="splash-inner">
+      <div class="splash-logo"><img src="assets/images/metrologo.png" alt="Metropolitan"></div>
+      <div class="splash-title">METROPOLITAN MI</div>
+      <div class="splash-sub" id="splashText">Starting…</div>
+      <div class="splash-bar"><span></span></div>
+    </div>
+    <div class="splash-credit">Designed &amp; developed by Thusitha Dhananjaya · Metropolitan</div>
+  </div>
+
+  <div id="shell" class="shell">
+    <!-- Sidebar -->
+    <aside class="sidebar" aria-label="Main navigation">
+      <div class="brand">
+        <div class="brand-logo"><img src="assets/images/metrologo.png" alt=""></div>
+        <div class="brand-text">
+          <div class="brand-name">Metropolitan MI</div>
+          <div class="brand-sub">Management Intelligence</div>
+        </div>
+      </div>
+      <nav id="nav" class="nav"><div id="navIndicator" class="nav-indicator" aria-hidden="true"></div></nav>
+      <div class="side-foot">
+        <button id="btnCollapse" class="side-btn collapse-btn" aria-label="Collapse navigation">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.41 16.59L10.83 12l4.58-4.59L14 6l-6 6 6 6 1.41-1.41z"/></svg>
+          <span class="side-foot-text">Collapse</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main column -->
+    <div class="main">
+      <header class="topbar">
+        <button id="btnMenu" class="menu-btn" aria-label="Open navigation"><svg viewBox="0 0 24 24"><path d="M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z"/></svg></button>
+        <div class="page-head">
+          <div id="pageEyebrow" class="page-eyebrow">Live overview</div>
+          <h1 id="pageTitle" class="page-title">Command Center</h1>
+        </div>
+        <div class="top-right">
+          <span id="periodChip" class="chip hide-md"></span>
+          <span id="sheetsChip" class="chip"><span class="dot"></span>Sheets</span>
+          <span id="feedChip" class="chip"><span class="dot"></span>Sales app</span>
+          <span id="clock" class="chip clock hide-sm"></span>
+          <button id="btnSync" class="icon-btn" aria-label="Refresh data now (R)" data-tip="Refresh now (R)"><svg viewBox="0 0 24 24"><path d="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46A7.93 7.93 0 0020 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74A7.93 7.93 0 004 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z"/></svg></button>
+          <button id="btnTheme" class="icon-btn" aria-label="Toggle theme (T)" data-tip="Light / dark (T)"></button>
+          <button id="btnFull" class="icon-btn hide-sm" aria-label="Fullscreen (F)" data-tip="Fullscreen (F)"><svg viewBox="0 0 24 24"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg></button>
+          <button id="btnSettings" class="icon-btn" aria-label="Settings" data-tip="Settings"><svg viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 00.12-.61l-1.92-3.32a.488.488 0 00-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 00-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 00-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg></button>
+        </div>
+      </header>
+
+      <main id="viewport" class="viewport" tabindex="-1"></main>
+
+      <footer class="dock">
+        <div class="player">
+          <button id="btnPrev" class="icon-btn" aria-label="Previous page"><svg viewBox="0 0 24 24"><path d="M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg></button>
+          <button id="btnPlay" class="icon-btn play" aria-label="Pause slideshow"></button>
+          <button id="btnNext" class="icon-btn" aria-label="Next page"><svg viewBox="0 0 24 24"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg></button>
+          <div class="progress" aria-hidden="true"><span id="progressBar"></span></div>
+          <span id="pageCount" class="page-count">1 / 9</span>
+        </div>
+        <div class="ticker" aria-label="Live insights"><div id="tickerTrack" class="ticker-track"></div></div>
+      </footer>
+    </div>
+  </div>
+
+  <!-- Settings -->
+  <div id="settings" class="popover" role="dialog" aria-label="Settings">
+    <h4>Display settings</h4>
+    <div class="field-row"><span>Theme</span><div class="seg-ctl"><button data-theme-opt="dark">Dark</button><button data-theme-opt="light">Light</button></div></div>
+    <div class="field-row"><span>Slideshow</span><div class="seg-ctl"><button data-auto-opt="on">On</button><button data-auto-opt="off">Off</button></div></div>
+    <div class="field-row"><span>Each page</span><div class="seg-ctl"><button data-slide-opt="20">20s</button><button data-slide-opt="30">30s</button><button data-slide-opt="45">45s</button><button data-slide-opt="60">60s</button><button data-slide-opt="90">90s</button></div></div>
+    <div class="field-row"><span>Shortcuts</span><span class="faint" style="font-size:12px"><span class="kbd">←</span> <span class="kbd">→</span> <span class="kbd">Space</span> <span class="kbd">1-9</span> <span class="kbd">T</span> <span class="kbd">F</span> <span class="kbd">R</span></span></div>
+    <div class="field-row"><span class="faint" style="font-size:12px">Data refreshes on its own: Google Sheets every 60 s, sales app every 45 s.</span></div>
+    <div class="field-row"><span class="faint" style="font-size:12px">Designed &amp; developed by Thusitha Dhananjaya</span></div>
+  </div>
+
+  <div id="backdrop" class="backdrop"></div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/sheets-api.js"></script>
+  <script src="assets/js/sales-feed.js"></script>
+  <script src="assets/js/analytics.js"></script>
+  <script src="assets/js/ui.js"></script>
+  <script src="assets/js/viz.js"></script>
+  <script src="assets/js/views.js"></script>
+  <script src="assets/js/app.js"></script>
+</body>
+</html>
