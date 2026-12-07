@@ -2,7 +2,7 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   // Must match the Worker's name in the Cloudflare dashboard exactly.
-  "name": "metropolitan-dashboard",
+  "name": "metrodash",
   "main": "src/worker.js",
   "compatibility_date": "2026-10-01",
   // The website. Files here are served as-is; /api/sales/* goes to src/worker.js.
