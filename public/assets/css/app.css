@@ -778,6 +778,70 @@ body.on-static #btnPrev, body.on-static #btnNext { opacity: .6; }
   .card { padding: 26px; }
 }
 
+/* ---------------------------------------------------------------- Sri Lanka map (coming soon) */
+.lk-card { overflow: hidden; position: relative; }
+.lk-wrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 460px); gap: 28px; align-items: center; }
+.lk-copy { position: relative; z-index: 1; }
+.lk-soon { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px; font-size: 11px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase;
+  color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent); }
+.lk-soon-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 0 var(--accent); animation: lkBeat 1.8s ease-out infinite; }
+.lk-title { margin: 14px 0 8px; font-size: clamp(26px, 2.4vw, 38px); font-weight: 800; letter-spacing: -.02em; line-height: 1.05;
+  background: linear-gradient(100deg, var(--text) 0%, var(--text) 35%, var(--accent-2) 50%, var(--text) 65%, var(--text) 100%); background-size: 250% 100%;
+  -webkit-background-clip: text; background-clip: text; color: transparent; animation: lkShine 5s ease-in-out infinite; }
+.lk-lead { color: var(--text-2); max-width: 520px; line-height: 1.55; margin: 0 0 18px; }
+.lk-feats { display: grid; gap: 10px; max-width: 520px; }
+.lk-feat { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--border);
+  opacity: 0; transform: translateX(-14px); animation: lkIn .7s cubic-bezier(.2,.8,.2,1) forwards; animation-delay: calc(.35s + var(--k) * .14s); }
+.lk-feat b { display: block; font-size: 14px; }
+.lk-feat span { font-size: 12.5px; color: var(--text-3); }
+.lk-feat-ic { flex: none; width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.lk-feat-ic svg { width: 17px; height: 17px; }
+.lk-status { display: flex; align-items: center; gap: 12px; margin-top: 18px; font-size: 12.5px; color: var(--text-3); }
+.lk-bar { position: relative; width: 120px; height: 4px; border-radius: 4px; overflow: hidden; background: var(--surface-2); border: 1px solid var(--border); }
+.lk-bar span { position: absolute; inset: 0; width: 40%; border-radius: 4px; background: linear-gradient(90deg, transparent, var(--accent-2), var(--accent)); animation: lkLoad 1.9s ease-in-out infinite; }
+
+.lk-stage { position: relative; display: grid; place-items: center; min-height: 380px; }
+.lk-halo { position: absolute; width: 78%; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle, color-mix(in srgb, var(--accent-2) 26%, transparent) 0%, transparent 65%);
+  animation: lkBreathe 6s ease-in-out infinite; }
+.lk-svg { position: relative; width: 100%; max-width: 330px; height: auto; overflow: visible; animation: lkFloat 7s ease-in-out infinite; }
+.lk-shadow { fill: var(--accent-2); opacity: .35; animation: lkGlowPulse 4s ease-in-out infinite; }
+.lk-grid-dot { fill: var(--accent); opacity: .45; }
+.lk-edge { fill: none; stroke: url(#lkEdge); stroke-width: 1.8; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 1; animation: lkDraw 2.4s cubic-bezier(.65,0,.35,1) .2s forwards; }
+.lk-radar { transform-box: view-box; animation: lkSpin 6s linear infinite; }
+.lk-route { fill: none; stroke: var(--accent-2); stroke-width: 1; stroke-dasharray: 3 4; opacity: 0; animation: lkRoute 2.2s linear infinite, lkFade .6s ease forwards; animation-delay: 0s, calc(1.8s + var(--d)); }
+.lk-pin { opacity: 0; animation: lkPop .6s cubic-bezier(.3,1.6,.5,1) forwards; animation-delay: calc(1.4s + var(--d)); }
+.lk-pin .lk-dot { fill: var(--surface-solid); stroke: var(--accent); stroke-width: 2; }
+.lk-pin.hub .lk-dot { fill: var(--accent); stroke: var(--surface-solid); }
+.lk-pin .lk-ping { fill: none; stroke: var(--accent-2); stroke-width: 1.4; transform-box: fill-box; transform-origin: center; animation: lkPing 2.8s ease-out infinite; animation-delay: calc(2s + var(--d)); opacity: 0; }
+.lk-pin .lk-ping.two { animation-delay: calc(3.4s + var(--d)); }
+.lk-pin text { font-size: 9px; font-weight: 600; fill: var(--text-2); paint-order: stroke; stroke: var(--surface-solid); stroke-width: 3px; stroke-linejoin: round; }
+
+.lk-badge { position: absolute; right: 4%; top: 10%; transform: rotate(8deg); padding: 2px; border-radius: 14px; overflow: hidden;
+  background: conic-gradient(from var(--lk-a, 0deg), var(--accent), var(--accent-2), #a855f7, var(--accent)); animation: lkBorder 4s linear infinite, lkBob 3.2s ease-in-out infinite; box-shadow: 0 12px 30px -10px color-mix(in srgb, var(--accent) 60%, transparent); }
+.lk-badge span { display: block; padding: 9px 16px; border-radius: 12px; background: var(--surface-solid); font-weight: 800; font-size: 13px; letter-spacing: .12em; text-transform: uppercase; color: var(--text); white-space: nowrap; }
+@property --lk-a { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+
+@keyframes lkDraw { to { stroke-dashoffset: 0; } }
+@keyframes lkSpin { to { transform: rotate(360deg); } }
+@keyframes lkPop { from { opacity: 0; transform: scale(.2); } to { opacity: 1; transform: scale(1); } }
+@keyframes lkPing { 0% { transform: scale(1); opacity: .9; } 100% { transform: scale(4.5); opacity: 0; } }
+@keyframes lkRoute { to { stroke-dashoffset: -14; } }
+@keyframes lkFade { to { opacity: .55; } }
+@keyframes lkFloat { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
+@keyframes lkBreathe { 0%, 100% { transform: scale(.92); opacity: .7; } 50% { transform: scale(1.06); opacity: 1; } }
+@keyframes lkGlowPulse { 0%, 100% { opacity: .2; } 50% { opacity: .45; } }
+@keyframes lkBeat { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 60%, transparent); } 100% { box-shadow: 0 0 0 10px transparent; } }
+@keyframes lkShine { 0%, 100% { background-position: 100% 0; } 50% { background-position: 0 0; } }
+@keyframes lkLoad { 0% { transform: translateX(-100%); } 100% { transform: translateX(260%); } }
+@keyframes lkIn { to { opacity: 1; transform: none; } }
+@keyframes lkBorder { to { --lk-a: 360deg; } }
+@keyframes lkBob { 0%, 100% { translate: 0 0; } 50% { translate: 0 -6px; } }
+
+@media (max-width: 900px) {
+  .lk-wrap { grid-template-columns: 1fr; }
+  .lk-stage { min-height: 320px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; scroll-behavior: auto !important; }
   .aurora .blob { animation: none; }

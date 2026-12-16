@@ -155,10 +155,78 @@ const Views = (() => {
   }
 
   // --------------------------------------------------------------- 3. Field sales (live app)
+  // --------------------------------------------------------------- Sri Lanka map (coming soon)
+  // Placeholder until the sales app feed carries visit locations. Coastline is a
+  // simplified [lat, lon] trace; projected to the SVG with a plain equirectangular fit.
+  const LK_COAST = [[9.82, 80.03], [9.83, 80.24], [9.72, 80.38], [9.52, 80.45], [9.30, 80.70], [9.05, 80.88], [8.78, 81.08], [8.56, 81.24],
+    [8.30, 81.38], [7.98, 81.55], [7.72, 81.70], [7.38, 81.84], [7.02, 81.88], [6.72, 81.82], [6.42, 81.66], [6.22, 81.40], [6.12, 81.12],
+    [6.02, 80.84], [5.92, 80.59], [6.00, 80.30], [6.10, 80.10], [6.40, 79.98], [6.70, 79.92], [6.94, 79.85], [7.22, 79.83], [7.60, 79.80],
+    [8.00, 79.82], [8.25, 79.74], [8.55, 79.90], [8.85, 79.93], [9.02, 79.76], [9.12, 79.84], [9.30, 80.05], [9.52, 80.08], [9.62, 79.94], [9.75, 79.92]];
+  const LK_CITIES = [['Jaffna', 9.66, 80.02], ['Anuradhapura', 8.31, 80.41], ['Trincomalee', 8.57, 81.21], ['Kurunegala', 7.49, 80.36],
+    ['Batticaloa', 7.72, 81.69], ['Kandy', 7.29, 80.63], ['Colombo', 6.93, 79.86], ['Ratnapura', 6.70, 80.40], ['Badulla', 6.99, 81.06],
+    ['Galle', 6.05, 80.22], ['Hambantota', 6.12, 81.12]];
+  const lkXY = (lat, lon) => [(lon - 79.55) * 100 + 20, (9.95 - lat) * 100 + 20];
+  const lkPath = (() => { // Catmull-Rom -> cubic Bezier for a soft, modern outline
+    const p = LK_COAST.map(([a, b]) => lkXY(a, b)), n = p.length, f = v => v.toFixed(1);
+    let d = `M${f(p[0][0])},${f(p[0][1])}`;
+    for (let i = 0; i < n; i++) {
+      const p0 = p[(i - 1 + n) % n], p1 = p[i], p2 = p[(i + 1) % n], p3 = p[(i + 2) % n];
+      d += `C${f(p1[0] + (p2[0] - p0[0]) / 6)},${f(p1[1] + (p2[1] - p0[1]) / 6)} ${f(p2[0] - (p3[0] - p1[0]) / 6)},${f(p2[1] - (p3[1] - p1[1]) / 6)} ${f(p2[0])},${f(p2[1])}`;
+    }
+    return d + 'Z';
+  })();
+
+  function lkMap() {
+    const c = LK_CITIES.map(([name, lat, lon], i) => { const [x, y] = lkXY(lat, lon); return { name, x, y, i }; });
+    const hub = c.find(p => p.name === 'Colombo');
+    const routes = c.filter(p => p !== hub).map(p => {
+      const mx = (hub.x + p.x) / 2 - (p.y - hub.y) * .18, my = (hub.y + p.y) / 2 + (p.x - hub.x) * .18;
+      return `<path class="lk-route" style="--d:${(p.i * .37).toFixed(2)}s" d="M${hub.x.toFixed(1)},${hub.y.toFixed(1)} Q${mx.toFixed(1)},${my.toFixed(1)} ${p.x.toFixed(1)},${p.y.toFixed(1)}"/>`;
+    }).join('');
+    const pins = c.map(p => `<g transform="translate(${p.x.toFixed(1)} ${p.y.toFixed(1)})"><g class="lk-pin${p === hub ? ' hub' : ''}" style="--d:${(p.i * .37).toFixed(2)}s">
+        <circle class="lk-ping" r="4"/><circle class="lk-ping two" r="4"/><circle class="lk-dot" r="${p === hub ? 4.2 : 3}"/>
+        <text x="7" y="3.5">${p.name}</text></g></g>`).join('');
+    const feats = [['visit', 'Live rep positions', 'See every sales person on the map as they check in'],
+      ['target', 'Tagged customer locations', 'Each visit pinned to the shop or office it happened at'],
+      ['calendar', 'Coverage by district', 'Spot the areas the team has not reached this month']];
+    return card('', `<div class="lk-wrap">
+        <div class="lk-copy">
+          <span class="lk-soon"><span class="lk-soon-dot"></span>Coming soon</span>
+          <h3 class="lk-title">Field sales map</h3>
+          <p class="lk-lead">Where the team is and which customers they visited, live on a map of Sri Lanka. The page turns on as soon as the sales app sends location details.</p>
+          <div class="lk-feats">${feats.map(([ic, t, s], i) => `<div class="lk-feat" style="--k:${i}"><span class="lk-feat-ic">${icon(ic)}</span><div><b>${t}</b><span>${s}</span></div></div>`).join('')}</div>
+          <div class="lk-status"><span class="lk-bar"><span></span></span>Waiting for location data from the sales app</div>
+        </div>
+        <div class="lk-stage" aria-hidden="true">
+          <div class="lk-halo"></div>
+          <svg class="lk-svg" viewBox="0 0 290 445">
+            <defs>
+              <pattern id="lkDots" width="6" height="6" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="1.05" class="lk-grid-dot"/></pattern>
+              <linearGradient id="lkFill" x1="0" y1="0" x2="1" y2="1"><stop offset="0" style="stop-color:var(--accent-2);stop-opacity:.30"/><stop offset="1" style="stop-color:var(--accent);stop-opacity:.08"/></linearGradient>
+              <linearGradient id="lkEdge" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--accent-2)"/><stop offset="1" style="stop-color:var(--accent)"/></linearGradient>
+              <radialGradient id="lkSweep" gradientUnits="userSpaceOnUse" cx="135" cy="230" r="260"><stop offset="0" style="stop-color:var(--accent-2);stop-opacity:.55"/><stop offset="1" style="stop-color:var(--accent-2);stop-opacity:0"/></radialGradient>
+              <clipPath id="lkClip"><path d="${lkPath}"/></clipPath>
+              <filter id="lkGlow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="4"/></filter>
+            </defs>
+            <path class="lk-shadow" d="${lkPath}" filter="url(#lkGlow)"/>
+            <path d="${lkPath}" fill="url(#lkFill)"/>
+            <g clip-path="url(#lkClip)">
+              <rect width="290" height="445" fill="url(#lkDots)"/>
+              <g class="lk-radar" style="transform-origin:135px 230px"><path d="M135,230 L395,230 A260,260 0 0,0 334,63 Z" fill="url(#lkSweep)"/></g>
+            </g>
+            <path class="lk-edge" d="${lkPath}" pathLength="1"/>
+            ${routes}${pins}
+          </svg>
+          <div class="lk-badge"><span>Coming soon</span></div>
+        </div>
+      </div>`, { span: 'span-12', cls: 'lk-card' });
+  }
+
   function field(m) {
     const F = m.field, P = m.period;
     if (!F.available) return `<div class="grid">${card('', fieldUnavailable(F), { span: 'span-12' })}
-      ${[0, 1, 2, 3].map(() => `<div class="card anim span-3" style="--i:${nextI()}"><div class="skeleton" style="height:72px;width:72px;border-radius:50%;margin:0 auto 14px"></div><div class="skeleton" style="height:14px;margin-bottom:8px"></div><div class="skeleton" style="height:40px"></div></div>`).join('')}</div>`;
+      ${[0, 1, 2, 3].map(() => `<div class="card anim span-3" style="--i:${nextI()}"><div class="skeleton" style="height:72px;width:72px;border-radius:50%;margin:0 auto 14px"></div><div class="skeleton" style="height:14px;margin-bottom:8px"></div><div class="skeleton" style="height:40px"></div></div>`).join('')}
+      ${lkMap()}</div>`;
     const T = F.team;
     const topId = F.leaderboard[0] && F.leaderboard[0].touches > 0 ? F.leaderboard[0].id : null;
     const STATUS_TXT = { field: 'In field', office: 'In office', leave: 'On leave', not_marked: 'Not marked' };
@@ -213,6 +281,7 @@ const Views = (() => {
           <div class="legend" style="margin-top:14px">${att.map(a => `<div class="legend-row"><span class="sw" style="--c:${a.color}"></span><span class="nm">${a.name}</span><span class="vl">${a.value}</span><span class="pc">${T.activeReps ? Math.round(a.value / T.activeReps * 100) : 0}%</span></div>`).join('')}</div>`, { span: '', sub: `${T.activeReps} active reps` })}
         ${card('Live activity', `<div class="feed">${feedHtml}</div>`, { span: '', sub: 'Latest visits and calls from the sales app' })}
       </div>
+      ${lkMap()}
     </div>`;
   }
 
