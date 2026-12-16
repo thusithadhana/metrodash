@@ -145,12 +145,20 @@ const UI = (() => {
   }
 
   function initSpotlight() {
+    // At most one update per frame, however fast the pointer moves.
+    let last = null, queued = false;
     document.addEventListener('pointermove', e => {
-      const card = e.target.closest && e.target.closest('.card, .champ');
-      if (!card) return;
-      const r = card.getBoundingClientRect();
-      card.style.setProperty('--mx', `${e.clientX - r.left}px`);
-      card.style.setProperty('--my', `${e.clientY - r.top}px`);
+      last = e;
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(() => {
+        queued = false;
+        const card = last.target.closest && last.target.closest('.card, .champ');
+        if (!card) return;
+        const r = card.getBoundingClientRect();
+        card.style.setProperty('--mx', `${last.clientX - r.left}px`);
+        card.style.setProperty('--my', `${last.clientY - r.top}px`);
+      });
     }, { passive: true });
   }
 

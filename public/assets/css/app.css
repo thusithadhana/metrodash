@@ -47,7 +47,7 @@
   color-scheme: dark;
   --bg: #060a14;
   --bg-2: #0a1122;
-  --surface: rgba(17, 26, 46, .72);
+  --surface: rgba(17, 26, 46, .9);
   --surface-solid: #111a2e;
   --surface-2: rgba(255, 255, 255, .04);
   --surface-hover: rgba(25, 37, 64, .82);
@@ -79,7 +79,7 @@
   color-scheme: light;
   --bg: #eef2f8;
   --bg-2: #e6ecf5;
-  --surface: rgba(255, 255, 255, .78);
+  --surface: rgba(255, 255, 255, .9);
   --surface-solid: #ffffff;
   --surface-2: rgba(15, 23, 42, .035);
   --surface-hover: rgba(255, 255, 255, .95);
@@ -139,7 +139,7 @@ h1, h2, h3, h4, p { margin: 0; }
 }
 .aurora .blob {
   position: absolute; width: 60vmax; height: 60vmax; border-radius: 50%;
-  filter: blur(80px); opacity: 1; will-change: transform;
+  opacity: 1; will-change: transform; /* no blur filter: the radial gradients are already soft, and a blur on moving layers is costly */
 }
 .aurora .b1 { background: radial-gradient(circle, var(--aurora-1), transparent 65%); top: -25vmax; left: -15vmax; animation: drift1 28s var(--ease-in-out) infinite alternate; }
 .aurora .b2 { background: radial-gradient(circle, var(--aurora-2), transparent 65%); bottom: -30vmax; right: -20vmax; animation: drift2 34s var(--ease-in-out) infinite alternate; }
@@ -226,7 +226,7 @@ h1, h2, h3, h4, p { margin: 0; }
   letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .page-title .swap { display: inline-block; animation: titleIn .7s var(--ease-out) both; }
-@keyframes titleIn { from { opacity: 0; transform: translateY(10px); filter: blur(6px); } }
+@keyframes titleIn { from { opacity: 0; transform: translateY(10px); } }
 
 .top-right { margin-left: auto; display: flex; align-items: center; gap: 10px; flex-wrap: nowrap; }
 .chip {
@@ -266,7 +266,7 @@ button.chip:hover { border-color: var(--border-strong); transform: translateY(-1
 
 /* entrance choreography: every .anim child rises in, staggered by --i */
 .anim { animation: rise .8s var(--ease-out) both; animation-delay: calc(var(--i, 0) * 70ms + 60ms); }
-@keyframes rise { from { opacity: 0; transform: translateY(22px) scale(.985); filter: blur(8px); } }
+@keyframes rise { from { opacity: 0; transform: translateY(22px) scale(.985); } }
 .is-refresh .anim, .is-refresh .grow, .is-refresh .grow-y, .is-refresh .ring-arc, .is-refresh .donut-seg, .is-refresh .line-draw, .is-refresh .pop { animation: none !important; }
 
 /* View Transitions API (Chrome/Edge): old view lifts away, new view settles in */
@@ -274,15 +274,14 @@ button.chip:hover { border-color: var(--border-strong); transform: translateY(-1
 ::view-transition-old(view) { animation: vtOut .38s var(--ease-in-out) both; }
 ::view-transition-new(view) { animation: vtIn .45s var(--ease-out) both; }
 ::view-transition-group(view) { animation-duration: .45s; }
-@keyframes vtOut { to { opacity: 0; transform: translateY(-14px) scale(.985); filter: blur(10px); } }
+@keyframes vtOut { to { opacity: 0; transform: translateY(-14px) scale(.985); } }
 @keyframes vtIn { from { opacity: 0; } }
 
 /* ---------------------------------------------------------------- cards */
 .card {
   position: relative; min-width: 0; border-radius: var(--radius); padding: 20px;
   background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow);
-  backdrop-filter: blur(20px) saturate(140%); -webkit-backdrop-filter: blur(20px) saturate(140%);
-  overflow: hidden; isolation: isolate;
+  overflow: hidden; isolation: isolate; /* no backdrop blur: it was redrawn for every card on every frame */
   transition: transform var(--t-med) var(--ease-out), border-color var(--t-med), background-color var(--t-med), box-shadow var(--t-med);
 }
 .card::before { /* cursor spotlight */
@@ -778,68 +777,67 @@ body.on-static #btnPrev, body.on-static #btnNext { opacity: .6; }
   .card { padding: 26px; }
 }
 
-/* ---------------------------------------------------------------- Sri Lanka map (coming soon) */
+/* ---------------------------------------------------------------- Sri Lanka map (coming soon)
+   Light on purpose: only transform/opacity animate, nothing blurs, and every loop
+   pauses while the card is off screen (.lk-card.is-off, set by app.js). */
 .lk-card { overflow: hidden; position: relative; }
-.lk-wrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 460px); gap: 28px; align-items: center; }
-.lk-copy { position: relative; z-index: 1; }
-.lk-soon { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px; font-size: 11px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase;
+.lk-card.is-off *, .lk-card.is-off *::before, .lk-card.is-off *::after { animation-play-state: paused !important; }
+.lk-wrap { display: grid; grid-template-columns: minmax(260px, 360px) minmax(0, 1fr); gap: 26px; align-items: stretch; }
+.lk-copy { display: flex; flex-direction: column; justify-content: center; }
+.lk-soon { align-self: flex-start; display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px; font-size: 11px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase;
   color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent); }
-.lk-soon-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 0 var(--accent); animation: lkBeat 1.8s ease-out infinite; }
-.lk-title { margin: 14px 0 8px; font-size: clamp(26px, 2.4vw, 38px); font-weight: 800; letter-spacing: -.02em; line-height: 1.05;
-  background: linear-gradient(100deg, var(--text) 0%, var(--text) 35%, var(--accent-2) 50%, var(--text) 65%, var(--text) 100%); background-size: 250% 100%;
-  -webkit-background-clip: text; background-clip: text; color: transparent; animation: lkShine 5s ease-in-out infinite; }
-.lk-lead { color: var(--text-2); max-width: 520px; line-height: 1.55; margin: 0 0 18px; }
-.lk-feats { display: grid; gap: 10px; max-width: 520px; }
-.lk-feat { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--border);
-  opacity: 0; transform: translateX(-14px); animation: lkIn .7s cubic-bezier(.2,.8,.2,1) forwards; animation-delay: calc(.35s + var(--k) * .14s); }
+.lk-soon-dot, .lk-badge-dot { position: relative; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.lk-soon-dot::after, .lk-badge-dot::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: inherit; animation: lkRipple 2s ease-out infinite; }
+.lk-title { margin: 14px 0 8px; font-size: clamp(26px, 2.3vw, 36px); font-weight: 800; letter-spacing: -.02em; line-height: 1.05; color: var(--text);
+  animation: lkRise .8s cubic-bezier(.2,.8,.2,1) both; }
+.lk-lead { color: var(--text-2); line-height: 1.55; margin: 0 0 16px; animation: lkRise .8s .08s cubic-bezier(.2,.8,.2,1) both; }
+.lk-feats { display: grid; gap: 9px; }
+.lk-feat { display: flex; gap: 12px; align-items: flex-start; padding: 11px 13px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--border);
+  animation: lkSlide .7s cubic-bezier(.2,.8,.2,1) both; animation-delay: calc(.2s + var(--k) * .1s); transition: transform .25s ease, border-color .25s ease; }
+.lk-feat:hover { transform: translateX(4px); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
 .lk-feat b { display: block; font-size: 14px; }
 .lk-feat span { font-size: 12.5px; color: var(--text-3); }
 .lk-feat-ic { flex: none; width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .lk-feat-ic svg { width: 17px; height: 17px; }
-.lk-status { display: flex; align-items: center; gap: 12px; margin-top: 18px; font-size: 12.5px; color: var(--text-3); }
-.lk-bar { position: relative; width: 120px; height: 4px; border-radius: 4px; overflow: hidden; background: var(--surface-2); border: 1px solid var(--border); }
+.lk-status { display: flex; align-items: center; gap: 12px; margin-top: 16px; font-size: 12.5px; color: var(--text-3); }
+.lk-bar { position: relative; width: 110px; height: 4px; border-radius: 4px; overflow: hidden; background: var(--surface-2); border: 1px solid var(--border); }
 .lk-bar span { position: absolute; inset: 0; width: 40%; border-radius: 4px; background: linear-gradient(90deg, transparent, var(--accent-2), var(--accent)); animation: lkLoad 1.9s ease-in-out infinite; }
 
-.lk-stage { position: relative; display: grid; place-items: center; min-height: 380px; }
-.lk-halo { position: absolute; width: 78%; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle, color-mix(in srgb, var(--accent-2) 26%, transparent) 0%, transparent 65%);
-  animation: lkBreathe 6s ease-in-out infinite; }
-.lk-svg { position: relative; width: 100%; max-width: 330px; height: auto; overflow: visible; animation: lkFloat 7s ease-in-out infinite; }
-.lk-shadow { fill: var(--accent-2); opacity: .35; animation: lkGlowPulse 4s ease-in-out infinite; }
-.lk-grid-dot { fill: var(--accent); opacity: .45; }
-.lk-edge { fill: none; stroke: url(#lkEdge); stroke-width: 1.8; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 1; animation: lkDraw 2.4s cubic-bezier(.65,0,.35,1) .2s forwards; }
-.lk-radar { transform-box: view-box; animation: lkSpin 6s linear infinite; }
-.lk-route { fill: none; stroke: var(--accent-2); stroke-width: 1; stroke-dasharray: 3 4; opacity: 0; animation: lkRoute 2.2s linear infinite, lkFade .6s ease forwards; animation-delay: 0s, calc(1.8s + var(--d)); }
-.lk-pin { opacity: 0; animation: lkPop .6s cubic-bezier(.3,1.6,.5,1) forwards; animation-delay: calc(1.4s + var(--d)); }
-.lk-pin .lk-dot { fill: var(--surface-solid); stroke: var(--accent); stroke-width: 2; }
-.lk-pin.hub .lk-dot { fill: var(--accent); stroke: var(--surface-solid); }
-.lk-pin .lk-ping { fill: none; stroke: var(--accent-2); stroke-width: 1.4; transform-box: fill-box; transform-origin: center; animation: lkPing 2.8s ease-out infinite; animation-delay: calc(2s + var(--d)); opacity: 0; }
-.lk-pin .lk-ping.two { animation-delay: calc(3.4s + var(--d)); }
-.lk-pin text { font-size: 9px; font-weight: 600; fill: var(--text-2); paint-order: stroke; stroke: var(--surface-solid); stroke-width: 3px; stroke-linejoin: round; }
+/* map frame: a gradient ring that drifts, the map revealed from the centre */
+.lk-frame { position: relative; padding: 2px; border-radius: 20px; min-height: 460px;
+  background: linear-gradient(120deg, var(--accent), var(--accent-2), #8b5cf6, var(--accent)); background-size: 300% 300%; animation: lkRing 8s ease-in-out infinite; }
+.lk-map { position: absolute; inset: 2px; border-radius: 18px; overflow: hidden; background: var(--surface-solid);
+  animation: lkReveal 1.1s cubic-bezier(.65,0,.35,1) .15s both; }
+.lk-iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; }
+.lk-veil { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.lk-veil::before { content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 45%;
+  background: linear-gradient(100deg, transparent, rgba(255,255,255,.35), transparent); transform: translateX(-120%); animation: lkSweep 1.6s .9s ease-out both; }
+.lk-badge, .lk-hint { position: absolute; border-radius: 999px; font-size: 12px; font-weight: 700; box-shadow: 0 8px 24px -10px rgba(15, 26, 44, .45); }
+.lk-badge { top: 14px; right: 14px; display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; pointer-events: none; letter-spacing: .06em; text-transform: uppercase;
+  color: #fff; background: linear-gradient(120deg, var(--accent), #8b5cf6); animation: lkDrop .7s 1.1s cubic-bezier(.3,1.5,.5,1) both; }
+.lk-badge .lk-badge-dot { background: #fff; }
+.lk-hint { bottom: 46px; left: 50%; display: inline-flex; align-items: center; gap: 10px; padding: 8px 14px; pointer-events: none; color: var(--text-2);
+  background: var(--surface-solid); border: 1px solid var(--border); transform: translateX(-50%); animation: lkUp .7s 1.3s cubic-bezier(.2,.8,.2,1) both; }
+.lk-typing { display: inline-flex; gap: 3px; }
+.lk-typing i { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); animation: lkDot 1.2s ease-in-out infinite; }
+.lk-typing i:nth-child(2) { animation-delay: .15s; } .lk-typing i:nth-child(3) { animation-delay: .3s; }
+/* while someone is using the map, the overlays step aside */
+.lk-map:hover .lk-badge, .lk-map:hover .lk-hint { opacity: 0; transition: opacity .3s ease; }
 
-.lk-badge { position: absolute; right: 4%; top: 10%; transform: rotate(8deg); padding: 2px; border-radius: 14px; overflow: hidden;
-  background: conic-gradient(from var(--lk-a, 0deg), var(--accent), var(--accent-2), #a855f7, var(--accent)); animation: lkBorder 4s linear infinite, lkBob 3.2s ease-in-out infinite; box-shadow: 0 12px 30px -10px color-mix(in srgb, var(--accent) 60%, transparent); }
-.lk-badge span { display: block; padding: 9px 16px; border-radius: 12px; background: var(--surface-solid); font-weight: 800; font-size: 13px; letter-spacing: .12em; text-transform: uppercase; color: var(--text); white-space: nowrap; }
-@property --lk-a { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
-
-@keyframes lkDraw { to { stroke-dashoffset: 0; } }
-@keyframes lkSpin { to { transform: rotate(360deg); } }
-@keyframes lkPop { from { opacity: 0; transform: scale(.2); } to { opacity: 1; transform: scale(1); } }
-@keyframes lkPing { 0% { transform: scale(1); opacity: .9; } 100% { transform: scale(4.5); opacity: 0; } }
-@keyframes lkRoute { to { stroke-dashoffset: -14; } }
-@keyframes lkFade { to { opacity: .55; } }
-@keyframes lkFloat { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
-@keyframes lkBreathe { 0%, 100% { transform: scale(.92); opacity: .7; } 50% { transform: scale(1.06); opacity: 1; } }
-@keyframes lkGlowPulse { 0%, 100% { opacity: .2; } 50% { opacity: .45; } }
-@keyframes lkBeat { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 60%, transparent); } 100% { box-shadow: 0 0 0 10px transparent; } }
-@keyframes lkShine { 0%, 100% { background-position: 100% 0; } 50% { background-position: 0 0; } }
-@keyframes lkLoad { 0% { transform: translateX(-100%); } 100% { transform: translateX(260%); } }
-@keyframes lkIn { to { opacity: 1; transform: none; } }
-@keyframes lkBorder { to { --lk-a: 360deg; } }
-@keyframes lkBob { 0%, 100% { translate: 0 0; } 50% { translate: 0 -6px; } }
+@keyframes lkRipple { from { transform: scale(1); opacity: .7; } to { transform: scale(3.2); opacity: 0; } }
+@keyframes lkRise { from { opacity: 0; transform: translateY(14px); } }
+@keyframes lkSlide { from { opacity: 0; transform: translateX(-16px); } }
+@keyframes lkLoad { from { transform: translateX(-100%); } to { transform: translateX(260%); } }
+@keyframes lkRing { 0%, 100% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } }
+@keyframes lkReveal { from { clip-path: circle(0% at 50% 50%); } to { clip-path: circle(75% at 50% 50%); } }
+@keyframes lkSweep { to { transform: translateX(260%); } }
+@keyframes lkDrop { from { opacity: 0; transform: translateY(-14px) scale(.9); } }
+@keyframes lkUp { from { opacity: 0; transform: translate(-50%, 14px); } }
+@keyframes lkDot { 0%, 100% { transform: translateY(0); opacity: .4; } 50% { transform: translateY(-4px); opacity: 1; } }
 
 @media (max-width: 900px) {
   .lk-wrap { grid-template-columns: 1fr; }
-  .lk-stage { min-height: 320px; }
+  .lk-frame { min-height: 380px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

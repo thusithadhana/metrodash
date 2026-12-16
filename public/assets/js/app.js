@@ -50,6 +50,7 @@ const App = {
     this.bindEvents();
     this.tickClock();
     setInterval(() => this.tickClock(), 1000);
+    addEventListener('resize', () => { this.state.scrollRoom = null; }, { passive: true });
 
     // Live data: sales app feed (via server.js) and Google Sheets.
     if (window.SalesFeedAPI) {
@@ -227,8 +228,10 @@ const App = {
       if (seq !== this.state.renderSeq) return;
       const keepScroll = refresh ? vp.scrollTop : 0;
       vp.classList.toggle('is-refresh', refresh);
-      vp.innerHTML = html;
+      // A data refresh must not reload the Google map (that would reset the user's zoom).
+      if (!(refresh && this.swapKeepingMap(vp, html))) vp.innerHTML = html;
       vp.scrollTop = keepScroll;
+      this.state.scrollRoom = null;
       this.afterRender(vp, refresh);
       if (refresh) requestAnimationFrame(() => requestAnimationFrame(() => vp.classList.remove('is-refresh')));
     };
@@ -252,7 +255,29 @@ const App = {
     else apply();
   },
 
+  // Swap every card on the page except the map card, which stays exactly as it is.
+  // Returns false (caller redraws everything) when the old and new layouts differ.
+  swapKeepingMap(vp, html) {
+    const oldCard = vp.querySelector('.lk-card');
+    if (!oldCard) return false;
+    const tmp = document.createElement('div');
+    tmp.innerHTML = html;
+    const newCard = tmp.querySelector('.lk-card');
+    if (!newCard) return false;
+    const oldGrid = oldCard.parentElement, newGrid = newCard.parentElement;
+    if (!oldGrid.parentElement || oldGrid.parentElement.parentElement !== vp || !newGrid.parentElement || newGrid.parentElement.parentElement !== tmp) return false;
+    const oldKids = [...oldGrid.children], newKids = [...newGrid.children];
+    if (oldKids.length !== newKids.length || oldKids.indexOf(oldCard) !== newKids.indexOf(newCard)) return false;
+    oldKids.forEach((k, i) => { if (k !== oldCard) oldGrid.replaceChild(newKids[i], k); });
+    return true;
+  },
+
   afterRender(root, refresh) {
+    // Pause the map card's looping animations while it is scrolled out of view.
+    if (!this.lkObserver && 'IntersectionObserver' in window) {
+      this.lkObserver = new IntersectionObserver(es => es.forEach(e => e.target.classList.toggle('is-off', !e.isIntersecting)));
+    }
+    if (this.lkObserver) root.querySelectorAll('.lk-card').forEach(c => this.lkObserver.observe(c));
     UI.loadAvatars(root);
     UI.animateCounts(root, { fromPrevious: refresh });
     root.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => {
@@ -326,7 +351,9 @@ const App = {
       this.el.progress.style.transform = `scaleX(${p})`;
       // kiosk: glide long pages down during the middle of the slide
       const vp = this.el.viewport;
-      const room = vp.scrollHeight - vp.clientHeight;
+      // Measure the page once per render, not every frame (each read forces a layout).
+      if (this.state.scrollRoom == null) this.state.scrollRoom = vp.scrollHeight - vp.clientHeight;
+      const room = this.state.scrollRoom;
       if (room > 40 && innerWidth > 860) {
         const k = Math.min(1, Math.max(0, (p - 0.2) / 0.6));
         const eased = k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
