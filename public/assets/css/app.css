@@ -812,7 +812,8 @@ body.on-static #btnPrev, body.on-static #btnNext { opacity: .6; }
 .lk-nomap { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 10px; padding: 30px; text-align: center; color: var(--text-3); font-size: 13px; }
 .lk-nomap svg { width: 30px; height: 30px; fill: var(--warning); }
 /* the map follows the theme: OpenStreetMap tiles dimmed and inverted in dark mode */
-:root:not([data-theme="light"]) .lk-map-el .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.92) contrast(.9) saturate(.6); }
+:root:not([data-theme="light"]) .lk-map-el .leaflet-tile-pane,
+:root:not([data-theme="light"]) .lk-map-el .leaflet-mask-pane { filter: invert(1) hue-rotate(180deg) brightness(.92) contrast(.9) saturate(.6); }
 .lk-map-el .leaflet-control-attribution { font-size: 10px; background: color-mix(in srgb, var(--surface-solid) 80%, transparent); color: var(--text-3); }
 .lk-map-el .leaflet-control-attribution a { color: var(--accent); }
 .lk-map-el .leaflet-bar a { background: var(--surface-solid); color: var(--text); border-color: var(--border); }
