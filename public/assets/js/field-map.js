@@ -56,9 +56,23 @@ const FieldMap = (() => {
       update();
       return;
     }
-    map = L.map(el, { center: SL_CENTER, zoom: 7, minZoom: 6, maxZoom: 18, maxBounds: [[-2, 72], [18, 90]], zoomControl: true, scrollWheelZoom: true, attributionControl: true });
+    map = L.map(el, { center: SL_CENTER, zoom: 7, minZoom: 7, maxZoom: 18, maxBounds: [[4.6, 78.4], [11.0, 83.0]], maxBoundsViscosity: 1, zoomControl: true, scrollWheelZoom: true, attributionControl: true });
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors'
+    }).addTo(map);
+    // Sri Lanka only: everything outside a line drawn in the sea around the island
+    // (Delft and Mannar included, clear of India across the Palk Strait) is painted
+    // in the map's own sea colour, so India never shows.
+    map.createPane('mask');
+    map.getPane('mask').style.zIndex = 250;            // above tiles, below pins
+    map.getPane('mask').style.pointerEvents = 'none';
+    const SL_SEA_LINE = [
+      [9.95, 79.95], [9.98, 80.35], [9.95, 80.6], [9.2, 81.15], [8.5, 81.55], [7.7, 82.0],
+      [6.9, 82.15], [6.1, 81.85], [5.7, 81.0], [5.7, 80.2], [6.1, 79.75], [7.0, 79.6],
+      [8.0, 79.5], [8.8, 79.5], [9.0, 79.6], [9.3, 79.75], [9.45, 79.55], [9.7, 79.6]
+    ];
+    L.polygon([[[-40, 30], [45, 30], [45, 140], [-40, 140]], SL_SEA_LINE], {
+      pane: 'mask', stroke: false, fillColor: '#aad3df', fillOpacity: 1, interactive: false
     }).addTo(map);
     map.fitBounds(SL_BOUNDS);
     layer = L.layerGroup().addTo(map);
