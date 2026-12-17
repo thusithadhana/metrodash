@@ -3,6 +3,7 @@
  *
  * - /api/sales/feed    -> sales feed, fetched with the secret key (src/sales-feed.js)
  * - /api/sales/avatar  -> rep photos, fetched with the secret key (src/sales-avatar.js)
+ * - /api/sales/visits, /api/sales/visit-photo -> visit logs and photos (src/sales-visits.js)
  * - everything else    -> the website in public/ (Cloudflare static assets)
  *
  * The key lives only in Cloudflare: Settings > Variables and Secrets >
@@ -11,8 +12,14 @@
 
 import { onRequestGet as salesFeed } from './sales-feed.js';
 import { onRequestGet as salesAvatar } from './sales-avatar.js';
+import { onVisitsGet as salesVisits, onVisitPhotoGet as salesVisitPhoto } from './sales-visits.js';
 
-const ROUTES = { '/api/sales/feed': salesFeed, '/api/sales/avatar': salesAvatar };
+const ROUTES = {
+  '/api/sales/feed': salesFeed,
+  '/api/sales/avatar': salesAvatar,
+  '/api/sales/visits': salesVisits,          // one rep's visits this month
+  '/api/sales/visit-photo': salesVisitPhoto  // visit photo / thumbnail
+};
 
 export default {
   async fetch(request, env) {
