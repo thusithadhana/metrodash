@@ -155,7 +155,7 @@ const App = {
     if (!this.state.model) return;
     const page = Views.PAGES[this.state.page];
     this.state.fieldSig = this.fieldSignature();
-    if (page.id === 'field') this.renderPage({ transition: false, refresh: true });
+    if (page.id === 'field') this.queueRefresh('');
   },
 
   onDataChanged(source) {
@@ -167,10 +167,7 @@ const App = {
     this.recompute();
     const page = Views.PAGES[this.state.page];
     const usesField = ['overview', 'field', 'champions', 'insights'].includes(page.id);
-    if (!fieldOnly || usesField) {
-      this.renderPage({ transition: false, refresh: true });
-      this.toast(source === 'field' ? 'Sales app activity updated' : 'Google Sheets data updated');
-    }
+    if (!fieldOnly || usesField) this.queueRefresh(source === 'field' ? 'Sales app activity updated' : 'Google Sheets data updated');
   },
 
   // ------------------------------------------------------------------ nav
@@ -238,17 +235,28 @@ const App = {
     const apply = () => {
       if (seq !== this.state.renderSeq) return;
       const keepScroll = refresh ? vp.scrollTop : 0;
+      // On a data refresh, entrance animations stay off (is-refresh) until the
+      // next page change, so updated cards never fade in from blank again.
       vp.classList.toggle('is-refresh', refresh);
-      // A data refresh must not reload the Google map (that would reset the user's zoom).
-      if (!(refresh && this.swapKeepingMap(vp, html))) vp.innerHTML = html;
+      // A data refresh swaps only the cards whose content changed; the map card
+      // (and the user's zoom and open pin) always stays.
+      if (!(refresh && this.patchView(vp, html))) {
+        // Layout changed (e.g. the feed just came online): redraw, but move the
+        // existing map card into the new page instead of building a new map.
+        const keepMap = refresh ? vp.querySelector('.lk-card') : null;
+        vp.innerHTML = html;
+        const slot = keepMap && vp.querySelector('.lk-card');
+        if (slot) slot.replaceWith(keepMap);
+        this.stampSources(vp);
+      }
       vp.scrollTop = keepScroll;
       this.state.scrollRoom = null;
       this.afterRender(vp, refresh);
-      if (refresh) requestAnimationFrame(() => requestAnimationFrame(() => vp.classList.remove('is-refresh')));
     };
 
     // header
     if (!refresh) {
+      this.state.pendingRefresh = null; // a full page draw already shows the latest data
       this.el.eyebrow.textContent = page.eyebrow;
       this.el.title.innerHTML = `<span class="swap">${UI.esc(page.title)}</span>`;
       document.title = `${page.title} · Metropolitan MI`;
@@ -266,21 +274,56 @@ const App = {
     else apply();
   },
 
-  // Swap every card on the page except the map card, which stays exactly as it is.
-  // Returns false (caller redraws everything) when the old and new layouts differ.
-  swapKeepingMap(vp, html) {
-    const oldCard = vp.querySelector('.lk-card');
-    if (!oldCard) return false;
+  // Layout containers are walked into; everything else (a card) is swapped whole.
+  isLayout(el) { return el.classList.contains('view') || el.classList.contains('grid') || el.classList.contains('stack'); },
+  hashHtml(s) { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return `${s.length}:${h}`; },
+  // Remember each card's source markup (before scripts touch it), so a refresh can tell what changed.
+  stampSources(root) {
+    [...root.children].forEach(el => { el._src = this.hashHtml(el.outerHTML); if (this.isLayout(el)) this.stampSources(el); });
+  },
+  // Replace only cards whose content changed. The map card is never replaced.
+  // Returns false (caller redraws everything) when the page layout differs.
+  patchView(vp, html) {
     const tmp = document.createElement('div');
     tmp.innerHTML = html;
-    const newCard = tmp.querySelector('.lk-card');
-    if (!newCard) return false;
-    const oldGrid = oldCard.parentElement, newGrid = newCard.parentElement;
-    if (!oldGrid.parentElement || oldGrid.parentElement.parentElement !== vp || !newGrid.parentElement || newGrid.parentElement.parentElement !== tmp) return false;
-    const oldKids = [...oldGrid.children], newKids = [...newGrid.children];
-    if (oldKids.length !== newKids.length || oldKids.indexOf(oldCard) !== newKids.indexOf(newCard)) return false;
-    oldKids.forEach((k, i) => { if (k !== oldCard) oldGrid.replaceChild(newKids[i], k); });
-    return true;
+    this.stampSources(tmp);
+    const walk = (oldP, newP) => {
+      const oldKids = [...oldP.children], newKids = [...newP.children];
+      if (oldKids.length !== newKids.length) return false;
+      for (let i = 0; i < oldKids.length; i++) {
+        const o = oldKids[i], n = newKids[i];
+        if (o.className.split(' ').includes('lk-card') !== n.className.split(' ').includes('lk-card')) return false;
+        if (this.isLayout(o) !== this.isLayout(n)) return false;
+      }
+      oldKids.forEach((o, i) => {
+        const n = newKids[i];
+        if (o.classList.contains('lk-card') || o._src === n._src) return;   // unchanged: leave it alone
+        if (this.isLayout(o)) { o._src = n._src; if (!walk(o, n)) oldP.replaceChild(n, o); return; }
+        oldP.replaceChild(n, o);
+      });
+      return true;
+    };
+    if (!vp.firstElementChild || !vp.firstElementChild._src || !tmp.firstElementChild) return false;
+    return walk(vp, tmp);
+  },
+
+  // Someone is reading the screen: pointing at it, or a pin card / photo is open.
+  isReading() {
+    return Date.now() < (this.state.readUntil || 0) || !!(window.FieldMap && FieldMap.busy());
+  },
+  // Data that arrives while someone is reading waits, then shows when they stop.
+  queueRefresh(toastText) {
+    if (this.isReading()) { this.state.pendingRefresh = toastText || this.state.pendingRefresh || ''; return; }
+    this.state.pendingRefresh = null;
+    this.renderPage({ transition: false, refresh: true });
+    if (toastText) this.toast(toastText);
+  },
+  flushPendingRefresh() {
+    if (this.state.pendingRefresh == null || this.isReading()) return;
+    const t = this.state.pendingRefresh;
+    this.state.pendingRefresh = null;
+    this.renderPage({ transition: false, refresh: true });
+    if (t) this.toast(t);
   },
 
   afterRender(root, refresh) {
@@ -291,13 +334,14 @@ const App = {
     if (this.lkObserver) root.querySelectorAll('.lk-card').forEach(c => this.lkObserver.observe(c));
     if (window.FieldMap) FieldMap.mount(root);
     // A visit in Live activity that has a pin: click to fly to it on the map.
-    root.querySelectorAll('.feed-item[data-visit]').forEach(it => it.addEventListener('click', () => { if (FieldMap.focus(it.dataset.visit)) this.hold(60000); }));
+    root.querySelectorAll('.feed-item[data-visit]:not([data-bound])').forEach(it => { it.dataset.bound = '1'; it.addEventListener('click', () => { if (FieldMap.focus(it.dataset.visit)) this.hold(60000); }); });
     UI.loadAvatars(root);
     UI.animateCounts(root, { fromPrevious: refresh });
-    root.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => {
+    // Cards kept across a refresh already have their handlers.
+    root.querySelectorAll('[data-go]:not([data-bound])').forEach(b => { b.dataset.bound = '1'; b.addEventListener('click', () => {
       const i = Views.PAGES.findIndex(p => p.id === b.dataset.go);
       if (i >= 0) this.go(i);
-    }));
+    }); });
     // highlight sales-app activity that wasn't on screen before
     const fresh = [];
     root.querySelectorAll('.feed-item[data-act]').forEach(it => {
@@ -354,7 +398,9 @@ const App = {
   loop(t) {
     const dt = this.state.lastTick ? Math.min(100, t - this.state.lastTick) : 0;
     this.state.lastTick = t;
-    const held = Date.now() < this.state.holdUntil || document.hidden;
+    const reading = this.isReading();
+    const held = Date.now() < this.state.holdUntil || document.hidden || reading;
+    if (!reading && this.state.pendingRefresh != null) this.flushPendingRefresh();
     if (this.isStaticPage()) {
       // About never auto-advances, even with the slideshow on.
       this.state.elapsed = 0;
@@ -423,7 +469,18 @@ const App = {
     this.setPlaying(this.state.playing);
 
     // a person using the screen pauses the slideshow for a while
-    ['pointerdown', 'wheel', 'touchstart'].forEach(ev => this.el.viewport.addEventListener(ev, () => this.hold(), { passive: true }));
+    ['pointerdown', 'wheel', 'touchstart'].forEach(ev => this.el.viewport.addEventListener(ev, () => { this.hold(); this.state.readUntil = Date.now() + 12000; }, { passive: true }));
+    // Moving the mouse over the page counts as reading: updates wait and the
+    // slideshow stays put until the pointer has been still for 12 s.
+    let lastMove = 0;
+    this.el.viewport.addEventListener('pointermove', e => {
+      if (e.pointerType === 'touch') return;
+      const now = Date.now();
+      if (now - lastMove < 500) return;
+      lastMove = now;
+      this.state.readUntil = now + 12000;
+    }, { passive: true });
+    this.el.viewport.addEventListener('pointerleave', () => { this.state.readUntil = Math.min(this.state.readUntil || 0, Date.now() + 1500); });
 
     document.addEventListener('keydown', e => {
       if (e.target.closest('input, textarea, select')) return;

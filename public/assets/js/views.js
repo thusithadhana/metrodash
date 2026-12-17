@@ -173,7 +173,7 @@ const Views = (() => {
             <button data-lk-filter="today">Today</button><button data-lk-filter="month">This month</button>
           </div>
           <div class="lk-legend">
-            <span><i class="lk-lg approved"></i>Approved</span><span><i class="lk-lg pending"></i>Awaiting review</span><span><i class="lk-lg today"></i>Today</span>
+            <span><i class="lk-lg approved"></i>Approved</span><span><i class="lk-lg pending"></i>Awaiting review</span><span><i class="lk-lg today"></i>Today (photo pin)</span><span><i class="lk-lg dot"></i>Earlier this month</span>
           </div>
           <div class="lk-status" data-lk-status><span class="lk-bar"><span></span></span><span data-lk-status-text>Loading visit locations from the sales app…</span></div>
         </div>

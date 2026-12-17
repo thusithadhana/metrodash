@@ -17,7 +17,7 @@ const FieldMap = (() => {
   const SL_CENTER = [7.85, 80.7];
   const SL_BOUNDS = [[5.6, 79.2], [10.1, 82.2]];
 
-  let map = null, hostEl = null, layer = null;
+  let map = null, hostEl = null, layer = null, dotRenderer = null;
   const markers = new Map(); // visitId -> { marker, sig }
   let filter = null;          // 'today' | 'month'; null until the first data decides
   let userPicked = false;
@@ -36,8 +36,15 @@ const FieldMap = (() => {
     const el = root.querySelector('.lk-map-el');
     if (!el) return;
     if (el === hostEl && map) { update(); return; }   // card kept by App: just refresh
-    if (map) { try { map.remove(); } catch (_e) { } }
-    map = null; markers.clear(); fitted = false; firstDrawDone = false; pinned = null;
+    // Stop any zoom/fly animation first, or Leaflet errors when it ends on a removed map.
+    if (map) {
+      try {
+        map.stop();
+        if (map._animatingZoom) map._onZoomTransitionEnd(); // finish now; Leaflet's late timer then does nothing
+        map.off(); map.remove();
+      } catch (_e) { }
+    }
+    map = null; markers.clear(); fitted = false; firstDrawDone = false; pinned = null; shownId = null; overId = null; overDock = false;
     hostEl = el;
     const card = el.closest('.lk-card');
     card.querySelectorAll('[data-lk-filter]').forEach(b => b.addEventListener('click', () => {
@@ -55,13 +62,8 @@ const FieldMap = (() => {
     }).addTo(map);
     map.fitBounds(SL_BOUNDS);
     layer = L.layerGroup().addTo(map);
-    map.on('click', () => { pinned = null; });
-    map.on('movestart', () => { moving = true; });
-    map.on('moveend', () => {
-      moving = false;
-      // after the pan: close a hover-opened card only if the pointer is on neither the pin nor the card
-      markers.forEach(m => { if (m.marker.isPopupOpen() && pinned !== m.marker) scheduleClose(m.marker, 900); });
-    });
+    dotRenderer = L.canvas({ padding: 0.3, tolerance: 6 });
+    map.on('click', () => hideCard(true));   // tap on empty map closes the details
     // The card animates open; let Leaflet measure once it has its size.
     setTimeout(() => map && map.invalidateSize(), 400);
     setTimeout(() => map && map.invalidateSize(), 1300);
@@ -104,7 +106,8 @@ const FieldMap = (() => {
 
     // remove pins that no longer apply
     const keep = new Set(shown.map(v => v.id));
-    markers.forEach((m, id) => { if (!keep.has(id)) { layer.removeLayer(m.marker); markers.delete(id); if (pinned === m.marker) pinned = null; } });
+    if (shownId && !keep.has(shownId)) hideCard(true);
+    markers.forEach((m, id) => { if (!keep.has(id)) { layer.removeLayer(m.marker); markers.delete(id); } });
 
     // spread pins that share a spot so each can be pointed at
     const spots = new Map();
@@ -125,14 +128,24 @@ const FieldMap = (() => {
       const have = markers.get(v.id);
       if (have && have.sig === sig) { have.marker.setLatLng(p); return; }
       if (have) { layer.removeLayer(have.marker); markers.delete(v.id); }
-      const fresh = firstDrawDone && !have;
-      const delay = fresh ? 0 : Math.min(added, 40) * 70;
-      added++;
-      const marker = L.marker(p, { icon: pinIcon(v, v.date === today, fresh, delay), riseOnHover: true, keyboard: true, title: v.customer || 'Visit', zIndexOffset: i });
-      marker.bindPopup(() => detailHtml(v), { className: 'vd-popup', maxWidth: 330, minWidth: 270, autoPanPadding: [24, 24], closeButton: true });
-      wire(marker);
+      const isToday = v.date === today;
+      let marker;
+      if (isToday) {
+        // Today's visits: full photo pins that drop in one after another.
+        const fresh = firstDrawDone && !have;
+        const delay = fresh ? 0 : Math.min(added, 40) * 70;
+        added++;
+        marker = L.marker(p, { icon: pinIcon(v, true, fresh, delay), keyboard: true, title: v.customer || 'Visit', zIndexOffset: 1000 + i });
+      } else {
+        // Earlier visits this month (hundreds): light dots drawn on one canvas,
+        // so "This month" stays smooth. Same hover/tap details as the pins.
+        const fill = v.status === 'approved' ? '#0aac23' : '#fbb315';
+        marker = L.circleMarker(p, { renderer: dotRenderer, radius: 6, weight: 2, color: '#ffffff', fillColor: fill, fillOpacity: 0.92, bubblingMouseEvents: false });
+      }
+      wire(marker, v.id);
       marker.addTo(layer);
-      markers.set(v.id, { marker, sig, visit: v });
+      markers.set(v.id, { marker, sig, visit: v, z: 1000 + i });
+      if (v.id === shownId) setSel(v.id, true);
     });
 
     if (!fitted && shown.length) {
@@ -165,45 +178,91 @@ const FieldMap = (() => {
   const camSvg = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3L7.17 5H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2h-3.17L15 3H9zm3 15a5 5 0 110-10 5 5 0 010 10zm0-2a3 3 0 100-6 3 3 0 000 6z"/></svg>';
 
   // ------------------------------------------------------------ hover / tap
-  // Opening a card can pan the map to make room, which slides the pin out from
-  // under the pointer; leaving is only judged once the map has stopped moving.
-  let overMarker = null, moving = false;
-  function scheduleClose(marker, ms) {
+  // Details show in a fixed panel on the side of the map away from the pin.
+  // The map never pans and pins never change size, so nothing on screen shifts
+  // while someone points at or taps a visit.
+  let dock = null, shownId = null, overDock = false, overId = null;
+  const frameEl = () => hostEl && hostEl.closest('.lk-map');
+
+  function ensureDock() {
+    const frame = frameEl();
+    dock = frame.querySelector('.vd-dock');
+    if (dock) return;
+    dock = document.createElement('div');
+    dock.className = 'vd-dock';
+    dock.setAttribute('role', 'dialog');
+    dock.setAttribute('aria-label', 'Visit details');
+    frame.appendChild(dock);
+    dock.addEventListener('mouseenter', () => { overDock = true; clearTimeout(closeT); });
+    dock.addEventListener('mouseleave', () => { overDock = false; scheduleClose(350); });
+    dock.addEventListener('click', e => {
+      const photo = e.target.closest('[data-full]');
+      if (photo) { openPhoto(photo.dataset.full, photo.dataset.caption); return; }
+      if (e.target.closest('.vd-close')) hideCard(true);
+    });
+  }
+
+  // Selected visit: a ring/colour change only, never a size change.
+  function setSel(id, on) {
+    const m = id && markers.get(id);
+    if (!m) return;
+    if (m.marker.setStyle) m.marker.setStyle(on ? { color: '#257de0', weight: 3 } : { color: '#ffffff', weight: 2 });
+    else {
+      const el = m.marker.getElement();
+      if (el) el.classList.toggle('is-sel', on);
+      m.marker.setZIndexOffset(on ? 9000 : m.z);
+    }
+  }
+
+  function showCard(id, pin) {
+    const m = markers.get(id);
+    if (!m || !map) return;
+    ensureDock();
+    if (shownId !== id) {
+      setSel(shownId, false);
+      dock.innerHTML = `<button class="vd-close" aria-label="Close details">×</button>${detailHtml(m.visit)}`;
+      // Keep the panel on the side it is already on, unless the new pin sits under it.
+      const pt = map.latLngToContainerPoint(m.marker.getLatLng());
+      const w = hostEl.clientWidth;
+      const wasOpen = dock.classList.contains('show');
+      const onLeft = dock.classList.contains('left');
+      const underPanel = onLeft ? pt.x < 340 : pt.x > w - 340;
+      if (!wasOpen || underPanel) { dock.classList.toggle('left', pt.x > w / 2); }
+      shownId = id;
+      setSel(id, true);
+    }
+    if (pin) pinned = id;
+    dock.classList.add('show');
+    frameEl().classList.add('has-card');
+    // someone using the map: keep the slideshow on this page a while
+    if (window.App && App.hold) App.hold(45000);
+  }
+
+  function hideCard(force) {
     clearTimeout(closeT);
-    closeT = setTimeout(() => {
-      if (moving || pinned === marker || overPopup || overMarker === marker) return;
-      marker.closePopup();
-    }, ms);
+    if (!force && pinned) return;
+    pinned = null;
+    setSel(shownId, false);
+    shownId = null;
+    if (dock) dock.classList.remove('show');
+    const f = frameEl(); if (f) f.classList.remove('has-card');
   }
-  function wire(marker) {
+
+  function scheduleClose(ms) {
+    clearTimeout(closeT);
+    closeT = setTimeout(() => { if (!pinned && !overDock && !overId) hideCard(false); }, ms);
+  }
+
+  function wire(marker, id) {
     marker.on('mouseover', () => {
-      overMarker = marker;
+      overId = id;
       clearTimeout(closeT);
-      if (pinned && pinned !== marker) return;
-      if (!marker.isPopupOpen()) marker.openPopup();
+      if (pinned && pinned !== id) return;   // a tapped visit stays until closed
+      showCard(id, false);
     });
-    marker.on('mouseout', () => {
-      if (overMarker === marker) overMarker = null;
-      if (pinned === marker || moving) return;
-      scheduleClose(marker, 350);
-    });
-    marker.on('click', () => { pinned = marker; marker.openPopup(); });
-    marker.on('popupopen', e => {
-      const node = e.popup.getElement();
-      if (!node) return;
-      hostEl.closest('.lk-map').classList.add('has-card');
-      node.addEventListener('mouseenter', () => { overPopup = true; clearTimeout(closeT); });
-      node.addEventListener('mouseleave', () => { overPopup = false; if (pinned !== marker) scheduleClose(marker, 300); });
-      node.querySelectorAll('[data-full]').forEach(b => b.addEventListener('click', ev => { ev.stopPropagation(); openPhoto(b.dataset.full, b.dataset.caption); }));
-      // someone using the map: keep the slideshow on this page a while
-      if (window.App && App.hold) App.hold(45000);
-    });
-    marker.on('popupclose', () => {
-      overPopup = false; if (pinned === marker) pinned = null;
-      if (hostEl) hostEl.closest('.lk-map').classList.remove('has-card');
-    });
+    marker.on('mouseout', () => { if (overId === id) overId = null; scheduleClose(400); });
+    marker.on('click', () => showCard(id, true));
   }
-  let overPopup = false;
 
   function detailHtml(v) {
     const thumb = window.VisitStore ? VisitStore.photoSrc(v.thumbnailUrl) : null;
@@ -264,11 +323,19 @@ const FieldMap = (() => {
     if (!map || !m) return false;
     hostEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
     map.flyTo(m.marker.getLatLng(), Math.max(map.getZoom(), 15), { duration: 1 });
-    map.once('moveend', () => { pinned = m.marker; m.marker.openPopup(); });
+    map.once('moveend', () => showCard(visitId, true));
     return true;
   }
 
-  return { mount, update, focus };
+  // A pin card or the full photo is open: App holds refreshes and the slideshow.
+  function busy() {
+    const lb = document.getElementById('vdLightbox');
+    if (lb && lb.classList.contains('show')) return true;
+    if (!map || !hostEl || !hostEl.isConnected) return false;
+    return !!(dock && dock.isConnected && dock.classList.contains('show'));
+  }
+
+  return { mount, update, focus, busy };
 })();
 
 if (typeof window !== 'undefined') window.FieldMap = FieldMap;
