@@ -55,6 +55,7 @@ const App = {
     // Live data: sales app feed (via server.js) and Google Sheets.
     if (window.SalesFeedAPI) {
       SalesFeedAPI.onUpdate(() => this.onFieldUpdate());
+      if (window.VisitStore) VisitStore.onUpdate(() => this.onVisitsUpdate());
       SalesFeedAPI.start();
     }
     const firstSync = this.syncSheets(true);
@@ -129,7 +130,8 @@ const App = {
   },
   fieldSignature() {
     const s = DashboardData.salesActivity || {};
-    return `${s.state}|${s.error || ''}|${s.feed ? JSON.stringify(s.feed) : ''}`;
+    const v = DashboardData.salesVisits;
+    return `${s.state}|${s.error || ''}|${s.feed ? JSON.stringify(s.feed) : ''}|v${v ? v.version : 0}`;
   },
 
   recompute() {
@@ -145,6 +147,15 @@ const App = {
     this.updateChips();
     if (!this.state.model) return;
     this.onDataChanged('field');
+  },
+
+  // Visit logs arrived (customer names for Live activity, pins for the map).
+  // Only the Field Sales page shows them, so other pages are left alone.
+  onVisitsUpdate() {
+    if (!this.state.model) return;
+    const page = Views.PAGES[this.state.page];
+    this.state.fieldSig = this.fieldSignature();
+    if (page.id === 'field') this.renderPage({ transition: false, refresh: true });
   },
 
   onDataChanged(source) {
@@ -278,6 +289,9 @@ const App = {
       this.lkObserver = new IntersectionObserver(es => es.forEach(e => e.target.classList.toggle('is-off', !e.isIntersecting)));
     }
     if (this.lkObserver) root.querySelectorAll('.lk-card').forEach(c => this.lkObserver.observe(c));
+    if (window.FieldMap) FieldMap.mount(root);
+    // A visit in Live activity that has a pin: click to fly to it on the map.
+    root.querySelectorAll('.feed-item[data-visit]').forEach(it => it.addEventListener('click', () => { if (FieldMap.focus(it.dataset.visit)) this.hold(60000); }));
     UI.loadAvatars(root);
     UI.animateCounts(root, { fromPrevious: refresh });
     root.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => {

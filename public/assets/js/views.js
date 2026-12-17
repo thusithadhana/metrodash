@@ -155,30 +155,32 @@ const Views = (() => {
   }
 
   // --------------------------------------------------------------- 3. Field sales (live app)
-  // --------------------------------------------------------------- Sri Lanka map (coming soon)
-  // A real, zoomable Google map of Sri Lanka. Rep and visit pins join it once the
-  // sales app feed carries location details. The keyless embed needs no API key;
-  // App.renderPage keeps this card (and the user's zoom) across data refreshes.
-  const LK_MAP_SRC = 'https://maps.google.com/maps?ll=7.70,80.70&z=7&t=m&hl=en&output=embed';
-
+  // --------------------------------------------------------------- Sri Lanka visit map
+  // Every visit logged this month with a GPS position, pinned where it happened
+  // (FieldMap in field-map.js draws and animates the pins; hover or tap a pin
+  // for the customer, purpose, notes and photo). App.renderPage keeps this card,
+  // the map and the user's zoom across data refreshes; FieldMap updates the
+  // numbers in place.
   function lkMap() {
-    const feats = [['visit', 'Live rep positions', 'Every sales person on the map as they check in'],
-      ['target', 'Tagged customer locations', 'Each visit pinned to the shop or office it happened at'],
-      ['calendar', 'Coverage by district', 'Areas the team has not reached this month']];
+    const stats = [['today', 'Visits pinned today', 'var(--s3)'], ['month', 'Pinned this month', 'var(--s1)'], ['reps', 'Sales people on map', 'var(--s7)'], ['nogps', 'Visits without GPS', 'var(--text-3)']];
     return card('', `<div class="lk-wrap">
         <div class="lk-copy">
-          <span class="lk-soon"><span class="lk-soon-dot"></span>Coming soon</span>
+          <span class="lk-soon"><span class="lk-soon-dot"></span>Live visit map</span>
           <h3 class="lk-title">Field sales map</h3>
-          <p class="lk-lead">Where the team is and which customers they visited, live on the map of Sri Lanka. Zoom in to explore any area now; sales person locations appear here as soon as the sales app sends them.</p>
-          <div class="lk-feats">${feats.map(([ic, t, s], i) => `<div class="lk-feat" style="--k:${i}"><span class="lk-feat-ic">${icon(ic)}</span><div><b>${t}</b><span>${s}</span></div></div>`).join('')}</div>
-          <div class="lk-status"><span class="lk-bar"><span></span></span>Waiting for location data from the sales app</div>
+          <p class="lk-lead">Each customer visit from the sales app, pinned where it happened. Point at a pin, or tap it, to see who went, why, what was done and the photo taken there.</p>
+          <div class="lk-stats">${stats.map(([k, t, c], i) => `<div class="lk-stat" style="--k:${i};--c:${c}"><b data-lk-stat="${k}">–</b><span>${t}</span></div>`).join('')}</div>
+          <div class="lk-filter seg-ctl" role="group" aria-label="Show visits from">
+            <button data-lk-filter="today">Today</button><button data-lk-filter="month">This month</button>
+          </div>
+          <div class="lk-legend">
+            <span><i class="lk-lg approved"></i>Approved</span><span><i class="lk-lg pending"></i>Awaiting review</span><span><i class="lk-lg today"></i>Today</span>
+          </div>
+          <div class="lk-status" data-lk-status><span class="lk-bar"><span></span></span><span data-lk-status-text>Loading visit locations from the sales app…</span></div>
         </div>
         <div class="lk-frame">
           <div class="lk-map">
-            <iframe class="lk-iframe" src="${LK_MAP_SRC}" title="Map of Sri Lanka" referrerpolicy="no-referrer-when-downgrade" allowfullscreen></iframe>
-            <div class="lk-veil" aria-hidden="true"></div>
-            <div class="lk-badge" aria-hidden="true"><span class="lk-badge-dot"></span>Live locations · coming soon</div>
-            <div class="lk-hint" aria-hidden="true"><span class="lk-typing"><i></i><i></i><i></i></span>Waiting for the sales app</div>
+            <div class="lk-map-el" aria-label="Map of Sri Lanka with visit pins"></div>
+            <div class="lk-badge" aria-hidden="true"><span class="lk-badge-dot"></span><span data-lk-badge>Live visits</span></div>
           </div>
         </div>
       </div>`, { span: 'span-12', cls: 'lk-card' });
@@ -216,9 +218,14 @@ const Views = (() => {
     const feedHtml = F.recent.length ? F.recent.map(a => {
       const rep = repById.get(a.repId) || { id: a.repId, name: a.repName };
       const typeIc = `<span class="feed-type ${a.type === 'visit' ? 'visit' : 'call'}">${icon(a.type === 'visit' ? 'visit' : 'call')}</span>`;
-      return `<div class="feed-item" data-act="${esc(a.at + a.repId)}">${avatar(rep, 34, typeIc)}
-        <div style="min-width:0"><div class="feed-title">${esc(a.repName || rep.name)}</div><div class="feed-sub">${a.type === 'visit' ? 'Visit' : 'Call'} · ${esc(a.label)}</div></div>
-        <div class="feed-time">${UI.colomboTime(Date.parse(a.at))}</div></div>`;
+      // The feed has no customer; the visit log logged at the same moment does.
+      const v = a.type === 'visit' && window.VisitStore ? VisitStore.matchActivity(a.repId, a.at) : null;
+      const onMap = v && Number.isFinite(v.latitude) && Number.isFinite(v.longitude);
+      return `<div class="feed-item${onMap ? ' has-pin' : ''}" data-act="${esc(a.at + a.repId)}"${onMap ? ` data-visit="${esc(v.id)}" title="Show on the map"` : ''}>${avatar(rep, 34, typeIc)}
+        <div style="min-width:0"><div class="feed-title">${esc(a.repName || rep.name)}</div>
+          ${v && v.customer ? `<div class="feed-cust">${icon('sales')}<span>${esc(v.customer)}</span></div>` : ''}
+          <div class="feed-sub">${a.type === 'visit' ? 'Visit' : 'Call'} · ${esc(a.label)}</div></div>
+        <div class="feed-time">${UI.colomboTime(Date.parse(a.at))}${onMap ? `<span class="feed-pin">${icon('visit')}</span>` : ''}</div></div>`;
     }).join('') : '<div class="faint" style="padding:12px 4px">No visits or calls logged yet today.</div>';
     const att = [
       { name: 'In field', value: T.inField, color: 'var(--good)' },
@@ -241,7 +248,7 @@ const Views = (() => {
       <div class="stack span-4">
         ${card('Attendance', `${seg(att, { format: v => `${v} reps` })}
           <div class="legend" style="margin-top:14px">${att.map(a => `<div class="legend-row"><span class="sw" style="--c:${a.color}"></span><span class="nm">${a.name}</span><span class="vl">${a.value}</span><span class="pc">${T.activeReps ? Math.round(a.value / T.activeReps * 100) : 0}%</span></div>`).join('')}</div>`, { span: '', sub: `${T.activeReps} active reps` })}
-        ${card('Live activity', `<div class="feed">${feedHtml}</div>`, { span: '', sub: 'Latest visits and calls from the sales app' })}
+        ${card('Live activity', `<div class="feed">${feedHtml}</div>`, { span: '', sub: 'Latest visits and calls, with the customer visited' })}
       </div>
     </div>`;
   }

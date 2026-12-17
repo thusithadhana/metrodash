@@ -73,6 +73,100 @@ const SalesFeedAPI = {
   }
 };
 
+/**
+ * Visit logs (addendum: Monthly Visit Logs and Visit Photos).
+ *
+ * After every feed update, asks the server for the visits of each rep whose
+ * lastActivityAt changed (a new visit or call), and refreshes the others every
+ * 10 minutes so approvals and edits show up. The server caches per rep, so
+ * many screens cost one upstream request. Results land in
+ * DashboardData.salesVisits and listeners hear once per round.
+ */
+const VisitStore = {
+  endpoint: 'api/sales/visits',
+  photoEndpoint: 'api/sales/visit-photo',
+  refreshMs: 10 * 60000,
+  concurrency: 4,
+  byRep: new Map(),   // repId -> { ver, at, visits: [] }
+  version: 0,
+  listeners: [],
+  running: false,
+  again: false,
+
+  onUpdate(fn) { this.listeners.push(fn); },
+
+  async sync(feed) {
+    if (!feed || !Array.isArray(feed.reps) || !SalesFeedAPI.isAvailable()) return;
+    if (this.running) { this.again = true; return; }
+    this.running = true;
+    const now = Date.now();
+    const due = feed.reps.filter(r => {
+      const have = this.byRep.get(r.id);
+      return !have || have.ver !== (r.lastActivityAt || '') || now - have.at > this.refreshMs;
+    });
+    let changed = false;
+    const queue = [...due];
+    const worker = async () => {
+      while (queue.length) {
+        const r = queue.shift();
+        const ver = r.lastActivityAt || '';
+        try {
+          const resp = await fetch(`${this.endpoint}?rep=${encodeURIComponent(r.id)}&ver=${encodeURIComponent(ver)}`, { cache: 'no-store', headers: { Accept: 'application/json' } });
+          if (resp.status === 429) { queue.length = 0; break; }
+          const body = await resp.json().catch(() => null);
+          if (resp.ok && body && Array.isArray(body.visits)) {
+            const prev = this.byRep.get(r.id);
+            const sig = JSON.stringify(body.visits);
+            if (!prev || prev.sig !== sig) changed = true;
+            this.byRep.set(r.id, { ver, at: Date.now(), sig, visits: body.visits.map(v => ({ ...v, repId: r.id, repName: (body.rep && body.rep.name) || r.name, repAvatarUrl: r.avatarUrl || null })) });
+          } else if (resp.status === 404) {
+            // Rep no longer active for visit logs: show nothing, do not retry this round.
+            if (this.byRep.has(r.id)) changed = true;
+            this.byRep.set(r.id, { ver, at: Date.now(), sig: '[]', visits: [] });
+          }
+        } catch (_e) { /* keep what we had; retried next round */ }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(this.concurrency, queue.length) }, worker));
+    // Reps that left the feed disappear from the map.
+    const ids = new Set(feed.reps.map(r => r.id));
+    for (const id of [...this.byRep.keys()]) if (!ids.has(id)) { this.byRep.delete(id); changed = true; }
+    this.running = false;
+    if (changed) this.publish();
+    if (this.again) { this.again = false; this.sync((DashboardData.salesActivity || {}).feed); }
+  },
+
+  publish() {
+    this.version++;
+    const all = [];
+    this.byRep.forEach(e => all.push(...e.visits));
+    all.sort((a, b) => String(b.loggedAt).localeCompare(String(a.loggedAt)));
+    DashboardData.salesVisits = { version: this.version, visits: all };
+    this.listeners.forEach(fn => { try { fn(); } catch (_e) { } });
+  },
+
+  // The visit a feed "visit" entry refers to: same rep, logged within 2 minutes.
+  matchActivity(repId, at) {
+    const e = this.byRep.get(repId);
+    const t = Date.parse(at);
+    if (!e || !Number.isFinite(t)) return null;
+    let best = null, bestGap = 120001;
+    for (const v of e.visits) {
+      const gap = Math.abs(Date.parse(v.loggedAt) - t);
+      if (gap < bestGap) { best = v; bestGap = gap; }
+    }
+    return best;
+  },
+
+  // Use the addresses from the visit list as they are (addendum, section 2).
+  photoSrc(url) {
+    return url ? `${this.photoEndpoint}?path=${encodeURIComponent(url)}` : null;
+  }
+};
+
+SalesFeedAPI.onUpdate(s => { if (s && s.feed) VisitStore.sync(s.feed); });
+
 if (typeof window !== 'undefined') {
   window.SalesFeedAPI = SalesFeedAPI;
+  window.VisitStore = VisitStore;
 }
