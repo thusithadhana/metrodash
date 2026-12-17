@@ -39,7 +39,7 @@ Opening `public/index.html` directly still shows the Sheets pages, but the Field
 | # | Page | What it shows |
 |---|---|---|
 | 1 | Command Center | Month revenue vs projection, pace, forecast, field snapshot, debt, top alerts |
-| 2 | Field Sales | Live rep cards with photos, visits and calls today, monthly visit targets, attendance, live activity |
+| 2 | Field Sales | Visit map (each visit pinned where it happened; hover or tap a pin for customer, purpose, product, notes, place and photo), rep cards, visits and calls today, monthly visit targets, attendance, live activity with customer names |
 | 3 | Revenue & Divisions | Division scorecard, pace status, contribution, gap to projection |
 | 4 | Sales Teams | Printer consumables and toner leaderboards |
 | 5 | Copier Service | Coordinators, team leaders, technicians, areas |
@@ -61,7 +61,8 @@ All figures, rankings, champions and insights are recalculated from the live dat
 | `wrangler.jsonc` | Cloudflare Worker deployment config |
 | `public/` | The website: `index.html` and `assets/` |
 | `public/assets/js/sheets-api.js` | Reads the 14 Google Sheets tabs |
-| `public/assets/js/sales-feed.js` | Polls the sales feed through the server |
+| `public/assets/js/sales-feed.js` | Polls the sales feed through the server; loads each rep's visit logs this month (only when the rep logged something new, else every 10 min) |
+| `public/assets/js/field-map.js` | The Field Sales visit map: Leaflet + OpenStreetMap, animated pins, visit detail cards, full-size photo viewer |
 | `public/assets/js/analytics.js` | Pace, forecast, rankings, champions, insights |
 | `public/assets/js/views.js` | The pages (nine slides + About) |
 | `public/assets/js/viz.js`, `ui.js` | Charts, counters, avatars, tooltips |
@@ -97,7 +98,7 @@ If the Field Sales page says **"Blocked by the office firewall web filter"**, ch
 GitHub holds the code; Cloudflare Workers Builds deploys it with `npx wrangler deploy` on every commit.
 
 - `public/` is the website (served as static assets).
-- `src/worker.js` handles `/api/sales/feed` and `/api/sales/avatar`, calling the sales system with the secret key, so the key never reaches browsers. It does on Cloudflare what `server.js` does on a PC.
+- `src/worker.js` handles `/api/sales/feed`, `/api/sales/avatar`, `/api/sales/visits` and `/api/sales/visit-photo`, calling the sales system with the secret key, so the key never reaches browsers. It does on Cloudflare what `server.js` does on a PC.
 - `wrangler.jsonc` is the deployment config. Its `"name"` must match the Worker's name in the Cloudflare dashboard.
 
 Setup:

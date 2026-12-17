@@ -244,6 +244,7 @@ async function getFeed() {
 }
 
 // Rep photos: keep each one for a day, keyed by the full path including ?v=.
+// (Visit logs and visit photos are further down.)
 const AVATAR_PATH = /^\/api\/integrations\/v1\/avatars\/[A-Za-z0-9-]{1,64}(\?v=[A-Za-z0-9_-]{1,64})?$/;
 const AVATAR_TTL_MS = 24 * 60 * 60 * 1000;
 const AVATAR_MAX_ENTRIES = 200;
@@ -260,6 +261,82 @@ async function getAvatar(avatarPath) {
   if (entry.status === 200 || entry.status === 404) {
     avatarCache.set(avatarPath, entry);
     if (avatarCache.size > AVATAR_MAX_ENTRIES) avatarCache.delete(avatarCache.keys().next().value);
+  }
+  return entry;
+}
+
+// ---------------------------------------------------------------------------
+// Visit logs (addendum: Monthly Visit Logs and Visit Photos)
+// ---------------------------------------------------------------------------
+// One rep's visits for the current Sri Lanka month, every page joined. The
+// browser passes the rep's lastActivityAt from the feed as `ver`: a new visit
+// changes it, so the cached list is refetched at once; otherwise it is kept
+// for VISITS_TTL_MS. Many screens share one upstream request per rep.
+const REP_ID = /^[A-Za-z0-9-]{1,64}$/;
+const VISITS_TTL_MS = 10 * 60 * 1000;
+const visitsCache = new Map(); // repId -> { ver, month, at, body, inflight }
+let visitsRetryAfter = 0;
+
+const colomboMonth = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Colombo', year: 'numeric', month: '2-digit' }).format(new Date()).slice(0, 7);
+
+async function getRepVisits(repId, ver) {
+  const month = colomboMonth();
+  const hit = visitsCache.get(repId);
+  if (hit && hit.body && hit.month === month && hit.ver === ver && Date.now() - hit.at < VISITS_TTL_MS) return { status: 200, body: hit.body };
+  if (hit && hit.inflight) return hit.inflight;
+  if (Date.now() < visitsRetryAfter) return hit && hit.body ? { status: 200, body: hit.body } : { status: 429, error: 'Too many requests (429). Waiting 60 seconds.' };
+
+  const inflight = (async () => {
+    try {
+      const visits = [];
+      let rep = null;
+      for (let page = 1; page <= 20; page++) {
+        const res = await upstreamGet(`/api/integrations/v1/reps/${encodeURIComponent(repId)}/visits?month=${month}&page=${page}&limit=100`, { Accept: 'application/json' });
+        if (res.status !== 200) {
+          if (res.status === 429) visitsRetryAfter = Date.now() + 60000;
+          const msg = { 401: 'The API key was refused (401).', 404: 'No such sales rep', 429: 'Too many requests (429).', 503: 'The sales system is briefly unavailable (503).' }[res.status] || `Visit list answered ${res.status}.`;
+          return { status: res.status, error: msg };
+        }
+        const data = JSON.parse(res.body.toString('utf8'));
+        rep = data.rep || rep;
+        visits.push(...(Array.isArray(data.visits) ? data.visits : []));
+        if (!data.hasMore) break;
+      }
+      const body = Buffer.from(JSON.stringify({ version: 'v1', month, rep, fetchedAt: new Date().toISOString(), visits }));
+      visitsCache.set(repId, { ver, month, at: Date.now(), body });
+      return { status: 200, body };
+    } catch (err) {
+      return { status: 502, error: describeNetworkError(err) };
+    } finally {
+      const e = visitsCache.get(repId);
+      if (e && e.inflight) delete e.inflight;
+    }
+  })();
+  visitsCache.set(repId, { ...(hit || {}), inflight });
+  const out = await inflight;
+  // A failure keeps showing the last good list.
+  if (out.status !== 200 && hit && hit.body) return { status: 200, body: hit.body, warning: out.error };
+  return out;
+}
+
+// Visit photos: only addresses the visit list handed out. Thumbnails (30-50 KB)
+// are kept a day; full photos (can be megabytes) are passed straight through.
+const VISIT_PHOTO_PATH = /^\/api\/integrations\/v1\/visit-photos\/[A-Za-z0-9-]{1,64}(\?v=[A-Za-z0-9_-]{1,64}(&size=thumb)?|\?size=thumb)?$/;
+const thumbCache = new Map();
+const THUMB_MAX_ENTRIES = 600;
+
+async function getVisitPhoto(photoPath) {
+  const isThumb = /size=thumb/.test(photoPath);
+  const hit = isThumb && thumbCache.get(photoPath);
+  if (hit && Date.now() - hit.at < AVATAR_TTL_MS) return hit;
+  const res = await upstreamGet(photoPath, { Accept: 'image/*' });
+  const type = String(res.headers['content-type'] || '');
+  const entry = res.status === 200 && /^image\/(jpeg|png|webp)/.test(type)
+    ? { status: 200, type, body: res.body, at: Date.now() }
+    : { status: res.status === 200 ? 415 : res.status, at: Date.now() };
+  if (isThumb && (entry.status === 200 || entry.status === 404)) {
+    thumbCache.set(photoPath, entry);
+    if (thumbCache.size > THUMB_MAX_ENTRIES) thumbCache.delete(thumbCache.keys().next().value);
   }
   return entry;
 }
@@ -329,6 +406,26 @@ const server = http.createServer(async (req, res) => {
       const avatarPath = url.searchParams.get('path') || '';
       if (!FEED_KEY || !AVATAR_PATH.test(avatarPath)) return sendJson(res, 404, { success: false, error: 'No photo' });
       const photo = await getAvatar(avatarPath);
+      if (photo.status !== 200) return sendJson(res, photo.status === 404 ? 404 : 502, { success: false, error: 'No photo' });
+      res.writeHead(200, { 'Content-Type': photo.type, 'Cache-Control': 'private, max-age=86400' });
+      return res.end(photo.body);
+    }
+
+    if (url.pathname === '/api/sales/visits') {
+      const repId = url.searchParams.get('rep') || '';
+      const ver = String(url.searchParams.get('ver') || '').slice(0, 64);
+      if (!FEED_KEY) return sendJson(res, 503, { success: false, error: 'SALES_FEED_API_KEY is not set on the server.' });
+      if (!REP_ID.test(repId)) return sendJson(res, 400, { success: false, error: 'rep is required' });
+      const out = await getRepVisits(repId, ver);
+      if (out.status !== 200) return sendJson(res, out.status >= 400 ? out.status : 502, { success: false, error: out.error });
+      res.writeHead(200, { 'Content-Type': MIME['.json'], 'Cache-Control': 'no-store', ...(out.warning ? { 'X-Feed-Warning': out.warning } : {}) });
+      return res.end(out.body);
+    }
+
+    if (url.pathname === '/api/sales/visit-photo') {
+      const photoPath = url.searchParams.get('path') || '';
+      if (!FEED_KEY || !VISIT_PHOTO_PATH.test(photoPath)) return sendJson(res, 404, { success: false, error: 'No photo' });
+      const photo = await getVisitPhoto(photoPath);
       if (photo.status !== 200) return sendJson(res, photo.status === 404 ? 404 : 502, { success: false, error: 'No photo' });
       res.writeHead(200, { 'Content-Type': photo.type, 'Cache-Control': 'private, max-age=86400' });
       return res.end(photo.body);
