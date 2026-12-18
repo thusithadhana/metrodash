@@ -25,6 +25,8 @@ const FieldMap = (() => {
   let firstDrawDone = false;
   let pinned = null;          // marker opened by a click/tap stays open
   let closeT = null;
+  // Today's route replay (route-replay.js): plays once each time the map is shown on "Today".
+  let replay = null, replayed = false, replayT = null;
 
   const todayStr = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Colombo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
   const hasGps = v => Number.isFinite(v.latitude) && Number.isFinite(v.longitude) && Math.abs(v.latitude) > 0.01;
@@ -37,6 +39,9 @@ const FieldMap = (() => {
     if (!el) return;
     if (el === hostEl && map) { update(); return; }   // card kept by App: just refresh
     // Stop any zoom/fly animation first, or Leaflet errors when it ends on a removed map.
+    clearTimeout(replayT);
+    if (replay) { replay.stop(); replay = null; }
+    replayed = false;
     if (map) {
       try {
         map.stop();
@@ -78,6 +83,7 @@ const FieldMap = (() => {
     layer = L.layerGroup().addTo(map);
     dotRenderer = L.canvas({ padding: 0.3, tolerance: 6 });
     map.on('click', () => hideCard(true));   // tap on empty map closes the details
+    if (window.RouteReplay) replay = RouteReplay.create(map, el.closest('.lk-map'), { esc, alive: () => !!hostEl && hostEl.isConnected });
     // The card animates open; let Leaflet measure once it has its size.
     setTimeout(() => map && map.invalidateSize(), 400);
     setTimeout(() => map && map.invalidateSize(), 1300);
@@ -171,6 +177,48 @@ const FieldMap = (() => {
       fitted = true;
     }
     if (loaded) firstDrawDone = true;
+
+    // Today's routes, person by person, after the pins have landed. A data refresh does
+    // not restart it; switching to "This month" stops it.
+    if (replay && loaded) {
+      if (filter === 'today' && !replayed) {
+        const routes = buildRoutes(shown);
+        if (routes.length) {
+          replayed = true;
+          replayT = setTimeout(() => { if (replay && filter === 'today' && hostEl && hostEl.isConnected) replay.play(routes); }, 2600);
+        }
+      } else if (filter !== 'today' && replayed) {
+        clearTimeout(replayT); replay.stop(); replayed = false;
+      }
+    }
+  }
+
+  // Each sales person's visits today with a GPS position, in the order they were logged;
+  // the person who started first plays first.
+  function buildRoutes(visits) {
+    const byRep = new Map();
+    visits.forEach(v => {
+      const k = v.repId || v.repName || '?';
+      if (!byRep.has(k)) byRep.set(k, []);
+      byRep.get(k).push(v);
+    });
+    const at = v => { const t = Date.parse(v.loggedAt); return Number.isFinite(t) ? t : Infinity; };
+    return [...byRep.values()]
+      .map(vs => vs.sort((a, b) => at(a) - at(b)))
+      .sort((a, b) => at(a[0]) - at(b[0]))
+      .map(vs => {
+        const v0 = vs[0];
+        const [c1, c2] = GRADS[hash(v0.repId || v0.repName) % GRADS.length];
+        return {
+          name: v0.repName || 'Sales person', ini: initials(v0.repName || '?'), c1, c2,
+          avatar: v0.repAvatarUrl && window.SalesFeedAPI ? SalesFeedAPI.avatarSrc(v0.repAvatarUrl) : null,
+          stops: vs.map(v => ({
+            id: v.id, lat: v.latitude, lng: v.longitude,
+            time: Number.isFinite(at(v)) ? colomboTime(at(v)) : null,
+            customer: v.customer || 'Visit', purpose: v.visitType || null
+          }))
+        };
+      });
   }
 
   // ------------------------------------------------------------ pin look
@@ -346,6 +394,8 @@ const FieldMap = (() => {
     const lb = document.getElementById('vdLightbox');
     if (lb && lb.classList.contains('show')) return true;
     if (!map || !hostEl || !hostEl.isConnected) return false;
+    // today's route replay is playing: the slideshow waits until it has finished
+    if (replay && replay.playing) return true;
     return !!(dock && dock.isConnected && dock.classList.contains('show'));
   }
 
