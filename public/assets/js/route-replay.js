@@ -5,14 +5,16 @@
  *  - the road between two visits (OSRM, free, no key; a straight line x1.3 if the
  *    service cannot be reached) draws itself with a glowing line, light flowing in
  *    the direction of travel and arrows, while the person's photo drives along it;
- *  - a trip card (bottom left) shows the clock running from one visit's time to the
- *    arrival time, time in the field, km this trip and today, and the stop count;
  *  - each visit pops in as a numbered pin with "ARRIVED 09:35", customer and purpose;
- *  - a panel on the right lists everyone: distance, time in the field and customers,
- *    filled in as each route ends, with totals. Routes and panel stay afterwards.
- * Same as the smartboard app's map (field_map.html), placed inside the map card.
+ *  - a panel docked beside the map (below it on a narrow screen; it never covers the
+ *    map, the map is made narrower instead) shows the trip card of the person driving
+ *    now (the clock running from one visit's time to the arrival time, time in the
+ *    field, km this trip and today, stops) and everyone's distance, time in the field
+ *    and customers, with totals. Routes and panel stay afterwards until closed (x).
+ * One file for the website and the smartboard app (assets/field_map.html), with
+ * route-replay.css.
  *
- *   const rr = RouteReplay.create(map, containerEl, { onState, alive, esc });
+ *   const rr = RouteReplay.create(map, containerEl, { mapEl, onState, onFocus, alive, esc });
  *   rr.play(routes)   routes = [{ name, ini, c1, c2, avatar, stops: [{ id, lat, lng, time, customer, purpose }] }]
  *   rr.stop()         clears everything;  rr.playing  true while it runs
  */
@@ -71,6 +73,8 @@ const RouteReplay = (() => {
     const esc = opts.esc || (s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])));
     const alive = opts.alive || (() => container.isConnected);
     const onState = opts.onState || (() => {});
+    const onFocus = opts.onFocus || (() => {});
+    const mapEl = opts.mapEl || map.getContainer();
 
     map.createPane('rtRoute').style.zIndex = 430;    // above the dimmed dots, below everything else
     map.createPane('rtArrows').style.zIndex = 440;   // direction arrows, on the line
@@ -82,11 +86,37 @@ const RouteReplay = (() => {
     const RT = { run: 0, skip: false, g: null, playing: false };
     let attributed = false, current = null;
 
-    const el = cls => { const d = document.createElement('div'); d.className = cls; container.appendChild(d); return d; };
-    const hud = el('rt-hud'), side = el('rt-side');
-    L.DomEvent.disableClickPropagation(hud);
+    const side = document.createElement('div');
+    side.className = 'rt-side';
+    container.appendChild(side);
+    const hud = document.createElement('div');   // trip card, lives inside the panel
+    hud.className = 'rt-hud';
     L.DomEvent.disableClickPropagation(side);
     L.DomEvent.disableScrollPropagation(side);
+
+    // Dock the panel beside the map: the map gets narrower (or shorter on a narrow
+    // screen), so the panel never hides any of it.
+    let split = false;
+    function dock(on) {
+      if (on === split) return;
+      split = on;
+      if (on) {
+        const cw = container.clientWidth || window.innerWidth, ch = container.clientHeight || window.innerHeight;
+        const stack = cw < 520 || cw < ch * 0.9;   // narrow or upright: panel below the map
+        side.classList.toggle('stack', stack);
+        if (stack) {
+          side.style.width = ''; side.style.height = '48%';
+          mapEl.style.right = ''; mapEl.style.bottom = '48%';
+        } else {
+          const w = Math.round(Math.min(300, Math.max(240, cw * 0.28)));
+          side.style.height = ''; side.style.width = w + 'px';
+          mapEl.style.bottom = ''; mapEl.style.right = w + 'px';
+        }
+      } else {
+        mapEl.style.right = ''; mapEl.style.bottom = '';
+      }
+      map.invalidateSize({ pan: false });
+    }
 
     const check = tok => { if (tok !== RT.run || !alive()) throw CANCEL; };
     const wait = (ms, tok, skippable) => new Promise(res => {
@@ -96,14 +126,13 @@ const RouteReplay = (() => {
         setTimeout(tick, 60);
       })();
     }).then(() => check(tok));
-    // Glide the camera to [bounds], leaving room for the trip card (bottom left) and the
-    // people panel (right). Never closer than street level (zoom 15).
+    // Glide the camera to [bounds]. Never closer than street level (zoom 15).
     const frame = (bounds, tok, maxZoom) => new Promise(res => {
       let done = false;
       const fin = () => { if (done) return; done = true; map.off('moveend', fin); res(); };
       map.on('moveend', fin);
       setTimeout(fin, 1600);
-      map.flyToBounds(bounds, { paddingTopLeft: [40, 60], paddingBottomRight: [290, 220], maxZoom: Math.min(maxZoom || 15, 15),
+      map.flyToBounds(bounds, { paddingTopLeft: [50, 60], paddingBottomRight: [40, 40], maxZoom: Math.min(maxZoom || 15, 15),
                                 duration: RT.skip ? 0.3 : 0.8, easeLinearity: 0.2 });
     }).then(() => check(tok));
     const avatar = (r, cls) => `<div class="rt-av ${cls || ''}" style="--c1:${r.c1};--c2:${r.c2}"><span>${esc(r.ini)}</span>` +
@@ -135,6 +164,7 @@ const RouteReplay = (() => {
       const m = L.marker([s.lat, s.lng], { pane: 'rtStops', interactive: false, keyboard: false, zIndexOffset: 100 + i,
         icon: L.divIcon({ className: 'st-wrap', iconSize: [30, 30], iconAnchor: [15, 15], html }) }).addTo(RT.g);
       current = m.getElement() && m.getElement().querySelector('.st');
+      onFocus(s.id);
     }
 
     // -------------------------------------------------------------- trip card
@@ -187,12 +217,15 @@ const RouteReplay = (() => {
           `${first ? ' · ' + esc(first) + (n > 1 && last ? '–' + esc(last) : '') : ''}</span><div class="sd-prog"><i></i></div></div>` +
           '<div class="sd-val"><b class="sd-km">–</b><span class="sd-time">waiting</span></div></div>';
       }).join('');
-      side.innerHTML = `<div class="sd-head"><span>TODAY'S FIELD ROUTES</span><em>${routes.length} ${routes.length === 1 ? 'person' : 'people'}</em></div>` +
+      side.innerHTML = `<div class="sd-head"><span>TODAY'S FIELD ROUTES</span><em>${routes.length} ${routes.length === 1 ? 'person' : 'people'}</em>` +
+        '<button class="sd-x" type="button" aria-label="Close the route replay" title="Close">×</button></div>' +
         `<div class="sd-list">${rows}</div>` +
         '<div class="sd-foot"><div><b class="sd-t-km">0</b><small>KM TOTAL</small></div><div><b class="sd-t-cu">0</b><small>CUSTOMERS</small></div>' +
         '<div><b class="sd-t-fd">0m</b><small>FIELD TIME</small></div></div>';
       S = { rows: side.querySelectorAll('.sd-row'), done: routes.map(() => null),
             tkm: side.querySelector('.sd-t-km'), tcu: side.querySelector('.sd-t-cu'), tfd: side.querySelector('.sd-t-fd') };
+      side.insertBefore(hud, side.querySelector('.sd-list'));
+      side.querySelector('.sd-x').onclick = () => stop();
       side.classList.add('on');
     }
     function sideTotals(live) {
@@ -360,13 +393,18 @@ const RouteReplay = (() => {
       container.classList.add('rt-replaying');
       RT.playing = true; onState(true);
       buildSide(routes);
+      dock(true);
       try {
         for (let i = 0; i < routes.length; i++) await playRep(routes[i], i, routes.length, tok);
         // everyone's day together, totals highlighted
         hud.classList.remove('on');
         side.classList.add('final');
         group.eachLayer(g => fadeGroup(g, false));   // every route back in full colour
-        if (routes.length > 1) await frame(L.latLngBounds(routes.flatMap(r => r.stops.map(s => [s.lat, s.lng]))).pad(0.1), tok, 13);
+        if (routes.length > 1) {
+          const all = [];
+          routes.forEach(r => r.stops.forEach(s => all.push([s.lat, s.lng])));
+          await frame(L.latLngBounds(all).pad(0.1), tok, 13);
+        }
         await wait(1200, tok);
       } catch (e) {
         if (e !== CANCEL) console.warn('Route replay stopped:', e);
@@ -381,8 +419,9 @@ const RouteReplay = (() => {
       container.classList.remove('rt-replaying');
       // while the routes stay up, the ordinary visit pins stay soft behind them
       container.classList.toggle('rt-routes-shown', !clear);
-      if (clear) { group.clearLayers(); side.classList.remove('on', 'final'); }
+      if (clear) { group.clearLayers(); side.classList.remove('on', 'final'); dock(false); }
       if (current) current.classList.remove('cur');
+      onFocus('');
       if (RT.playing) { RT.playing = false; onState(false); }
     }
     function stop() { RT.run++; finish(true); }
