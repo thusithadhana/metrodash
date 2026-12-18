@@ -11,6 +11,7 @@
   <!-- Leaflet map library (Field Sales visit map), pinned by integrity hash -->
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
   <link rel="stylesheet" href="assets/css/app.css">
+  <link rel="stylesheet" href="assets/css/route-replay.css">
   <script>
     // Apply the saved theme before first paint (no flash).
     try { var p = JSON.parse(localStorage.getItem('mmi-prefs') || '{}'); if (p.v === 2 && p.theme) document.documentElement.setAttribute('data-theme', p.theme); } catch (e) { }
@@ -92,6 +93,7 @@
     <div class="field-row"><span>Theme</span><div class="seg-ctl"><button data-theme-opt="dark">Dark</button><button data-theme-opt="light">Light</button></div></div>
     <div class="field-row"><span>Slideshow</span><div class="seg-ctl"><button data-auto-opt="on">On</button><button data-auto-opt="off">Off</button></div></div>
     <div class="field-row"><span>Each page</span><div class="seg-ctl"><button data-slide-opt="20">20s</button><button data-slide-opt="30">30s</button><button data-slide-opt="45">45s</button><button data-slide-opt="60">60s</button><button data-slide-opt="90">90s</button></div></div>
+    <div class="field-row"><span>Route replay</span><div class="seg-ctl"><button data-replay-opt="on">On</button><button data-replay-opt="off">Off</button></div></div>
     <div class="field-row"><span>Shortcuts</span><span class="faint" style="font-size:12px"><span class="kbd">←</span> <span class="kbd">→</span> <span class="kbd">Space</span> <span class="kbd">1-9</span> <span class="kbd">T</span> <span class="kbd">F</span> <span class="kbd">R</span></span></div>
     <div class="field-row"><span class="faint" style="font-size:12px">Data refreshes on its own: Google Sheets every 60 s, sales app every 45 s.</span></div>
     <div class="field-row"><span class="faint" style="font-size:12px">Designed &amp; developed by Thusitha Dhananjaya</span></div>
