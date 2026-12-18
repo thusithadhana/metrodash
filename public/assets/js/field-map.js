@@ -83,7 +83,7 @@ const FieldMap = (() => {
     layer = L.layerGroup().addTo(map);
     dotRenderer = L.canvas({ padding: 0.3, tolerance: 6 });
     map.on('click', () => hideCard(true));   // tap on empty map closes the details
-    if (window.RouteReplay) replay = RouteReplay.create(map, el.closest('.lk-map'), { esc, alive: () => !!hostEl && hostEl.isConnected });
+    if (window.RouteReplay) replay = RouteReplay.create(map, el.closest('.lk-map'), { mapEl: el, esc, alive: () => !!hostEl && hostEl.isConnected });
     // The card animates open; let Leaflet measure once it has its size.
     setTimeout(() => map && map.invalidateSize(), 400);
     setTimeout(() => map && map.invalidateSize(), 1300);
@@ -181,11 +181,11 @@ const FieldMap = (() => {
     // Today's routes, person by person, after the pins have landed. A data refresh does
     // not restart it; switching to "This month" stops it.
     if (replay && loaded) {
-      if (filter === 'today' && !replayed) {
+      if (filter === 'today' && !replayed && replayOn()) {
         const routes = buildRoutes(shown);
         if (routes.length) {
           replayed = true;
-          replayT = setTimeout(() => { if (replay && filter === 'today' && hostEl && hostEl.isConnected) replay.play(routes); }, 2600);
+          replayT = setTimeout(() => { if (replay && filter === 'today' && replayOn() && hostEl && hostEl.isConnected) replay.play(routes); }, 2600);
         }
       } else if (filter !== 'today' && replayed) {
         clearTimeout(replayT); replay.stop(); replayed = false;
@@ -399,7 +399,16 @@ const FieldMap = (() => {
     return !!(dock && dock.isConnected && dock.classList.contains('show'));
   }
 
-  return { mount, update, focus, busy };
+  // Settings > Route replay (App.prefs.routeReplay). Off stops one that is playing and
+  // clears the routes; on plays today's routes again the next time the map updates.
+  function replayOn() { return !(window.App && App.prefs && App.prefs.routeReplay === false); }
+  function setReplay(on) {
+    clearTimeout(replayT);
+    if (!on) { if (replay) replay.stop(); replayed = false; }
+    else if (map) update();
+  }
+
+  return { mount, update, focus, busy, setReplay };
 })();
 
 if (typeof window !== 'undefined') window.FieldMap = FieldMap;
