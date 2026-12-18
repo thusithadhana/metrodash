@@ -74,7 +74,7 @@ const App = {
   // ------------------------------------------------------------------ prefs
   loadPrefs() {
     // Light theme by default. v2 drops a theme saved before light became the default.
-    const defaults = { v: 2, theme: 'light', slideMs: 45000, autoplay: true };
+    const defaults = { v: 2, theme: 'light', slideMs: 45000, autoplay: true, routeReplay: true };
     let saved = {};
     try { saved = JSON.parse(localStorage.getItem('mmi-prefs') || '{}') || {}; } catch (_e) { }
     if (saved.v !== 2) delete saved.theme;
@@ -465,6 +465,13 @@ const App = {
       this.el.settings.querySelectorAll('[data-slide-opt]').forEach(x => x.classList.toggle('on', x === b));
     }));
     this.el.settings.querySelectorAll('[data-auto-opt]').forEach(b => b.addEventListener('click', () => this.setPlaying(b.dataset.autoOpt === 'on')));
+    // Today's route replay on the field map (Field Sales page), on or off; saved in this browser.
+    const syncReplay = () => this.el.settings.querySelectorAll('[data-replay-opt]').forEach(x => x.classList.toggle('on', (x.dataset.replayOpt === 'on') === this.prefs.routeReplay));
+    this.el.settings.querySelectorAll('[data-replay-opt]').forEach(b => b.addEventListener('click', () => {
+      this.prefs.routeReplay = b.dataset.replayOpt === 'on'; this.savePrefs(); syncReplay();
+      if (window.FieldMap && FieldMap.setReplay) FieldMap.setReplay(this.prefs.routeReplay);
+    }));
+    syncReplay();
     this.el.settings.querySelectorAll('[data-slide-opt]').forEach(x => x.classList.toggle('on', parseInt(x.dataset.slideOpt, 10) * 1000 === this.state.slideMs));
     this.setPlaying(this.state.playing);
 
