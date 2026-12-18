@@ -238,9 +238,11 @@ const RouteReplay = (() => {
       const row = S.rows[i]; if (!row) return;
       if (!row.classList.contains('live')) {
         row.classList.add('live');
-        const list = row.parentNode;   // keep the live row in view without scrolling the page
-        if (row.offsetTop < list.scrollTop || row.offsetTop + row.offsetHeight > list.scrollTop + list.clientHeight) {
-          list.scrollTo({ top: row.offsetTop - 8, behavior: 'smooth' });
+        // keep the live row in view (inside the list only, never scrolling the page)
+        const list = row.parentNode;
+        const top = row.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop;
+        if (top < list.scrollTop || top + row.offsetHeight > list.scrollTop + list.clientHeight) {
+          list.scrollTo({ top: Math.max(0, top - 6), behavior: 'smooth' });
         }
       }
       row.querySelector('.sd-km').innerHTML = km(kmNow) + '<small>km</small>';
@@ -327,6 +329,7 @@ const RouteReplay = (() => {
       const fieldAt = m => t0 != null && m != null ? Math.max(0, m - t0) : 0;
 
       buildHud(r, ri, rn, n - 1);
+      hudClock(t0, 'DAY STARTED');
       const first = n > 1 ? await legs[0] : null; check(tok);
       await frame(L.latLngBounds(first ? first.coords : [pts[0]]), tok, 15);
       const man = mover(r, pts[0]);
