@@ -364,8 +364,8 @@ const App = {
     const sc = this.el.sheetsChip;
     const ok = s.status === 'GREEN' || s.status === 'ORANGE';
     sc.className = `chip ${s.status === 'GREEN' ? 'ok' : s.status === 'ORANGE' ? 'warn' : 'bad'}`;
-    sc.innerHTML = `<span class="dot"></span><span class="k chip-label">Sheets</span><strong>${ok ? UI.secondsAgo(s.lastSuccessTimestamp) : s.status === 'BASELINE' ? 'connecting' : 'offline data'}</strong>`;
-    sc.setAttribute('data-tip', ok ? `Google Sheets: ${s.successCount} of ${s.totalGids} tabs synced. Auto-sync every 60 s.` : 'Google Sheets could not be reached. Showing the last saved data.');
+    sc.innerHTML = `<span class="dot"></span><span class="k chip-label">Sheets</span><strong>${ok ? UI.secondsAgo(s.lastSuccessTimestamp) : s.status === 'CONNECTING' ? 'connecting' : 'offline'}</strong>`;
+    sc.setAttribute('data-tip', ok ? `Google Sheets: ${s.successCount} of ${s.totalGids} tabs synced. Auto-sync every 60 s.` : s.status === 'CONNECTING' ? 'Connecting to Google Sheets.' : `Google Sheets could not be reached. ${s.lastSuccessTimestamp ? 'Showing the last figures received.' : 'Figures appear as soon as it answers.'}`);
 
     const f = DashboardData.salesActivity || {};
     const fc = this.el.feedChip;

@@ -12,13 +12,19 @@ const Views = (() => {
   let idx = 0; // stagger counter, reset per render
   const nextI = () => idx++;
 
-  function card(title, body, { span = 'span-12', sub = '', right = '', cls = '' } = {}) {
+  // A sheet list exists only once its tab has been read, so nothing is shown as a figure before that.
+  const ready = needs => !needs || needs.every(k => Array.isArray(DashboardData[k]));
+  const WAITING = '<div class="waiting">Waiting for data</div>';
+
+  function card(title, body, { span = 'span-12', sub = '', right = '', cls = '', needs = null, waitTitle = '' } = {}) {
+    if (!ready(needs)) { title = title || waitTitle; body = WAITING; sub = ''; right = ''; }
     return `<section class="card anim ${span} ${cls}" style="--i:${nextI()}">
       ${title ? `<header class="card-h"><div><h3 class="card-title">${title}</h3>${sub ? `<div class="card-sub">${sub}</div>` : ''}</div>${right ? `<div class="right">${right}</div>` : ''}</header>` : ''}
       ${body}</section>`;
   }
 
-  function kpi({ ic, label, value, sub = '', color = 'var(--accent)', meterHtml = '', span = 'span-3', tip = '' }) {
+  function kpi({ ic, label, value, sub = '', color = 'var(--accent)', meterHtml = '', span = 'span-3', tip = '', needs = null }) {
+    if (!ready(needs)) { value = '—'; sub = 'Waiting for data'; meterHtml = ''; tip = ''; }
     return `<section class="card kpi anim ${span}" style="--i:${nextI()};--c:${color}" ${tip ? `data-tip="${esc(tip)}"` : ''}>
       <div class="kpi-top"><div class="kpi-icon">${icon(ic)}</div><div class="kpi-label">${label}</div></div>
       <div class="kpi-value">${value}</div>
@@ -101,31 +107,31 @@ const Views = (() => {
             </div>
           </div>
           ${ring({ pct: R.pct, size: 210, stroke: 16, pace: P.elapsedPct, center: `<div class="ring-value" style="font-size:40px">${cu(R.pct, 'pct', 'rev.pct')}</div>`, label: 'of projection', tip: `Pace marker: ${pct(P.elapsedPct)} of the month has passed` })}
-        </div>`, { span: 'span-8' })}
+        </div>`, { span: 'span-8', needs: ['csbmProjectionList'], waitTitle: 'CSBM revenue' })}
       <div class="stack span-4">
         ${fieldCard}
         ${card('Debt over 90 days', `
           <div style="display:flex;align-items:baseline;gap:10px"><div class="kpi-value">${cu(Dt.over90, 'lkr', 'dt.o90')}</div><span class="muted">${pct(Dt.pct)} of ${lkr(Dt.total)}</span></div>
           <div style="margin-top:12px">${seg([{ name: 'Current', value: Dt.current, color: 'var(--s1)' }, { name: 'Over 90 days', value: Dt.over90, color: 'var(--critical)' }], { format: lkr })}</div>
-          <div class="legend inline" style="margin-top:10px"><div class="legend-row"><span class="sw" style="--c:var(--s1)"></span><span class="nm">Current</span></div><div class="legend-row"><span class="sw" style="--c:var(--critical)"></span><span class="nm">Over 90 days</span></div></div>`, { span: '' })}
+          <div class="legend inline" style="margin-top:10px"><div class="legend-row"><span class="sw" style="--c:var(--s1)"></span><span class="nm">Current</span></div><div class="legend-row"><span class="sw" style="--c:var(--critical)"></span><span class="nm">Over 90 days</span></div></div>`, { span: '', needs: ['csbmDebtorsList'] })}
       </div>
 
-      ${kpi({ ic: 'invoice', label: "Today's copier invoicing", value: cu(Pp.todayTotal, 'lkr', 'p.today'), color: 'var(--s3)',
+      ${kpi({ ic: 'invoice', needs: ['dailyCopierInvoicedList', 'csbmProjectionList'], label: "Today's copier invoicing", value: cu(Pp.todayTotal, 'lkr', 'p.today'), color: 'var(--s3)',
         sub: Pp.copierRequired ? `Need ~${lkr(Pp.copierRequired)}/day · <b>${pct(Pp.todayVsRequired, 0)}</b> of it` : 'AMC + estimate invoices',
         meterHtml: Pp.copierRequired ? meter(Pp.todayVsRequired, { color: 'var(--s3)' }) : '' })}
-      ${kpi({ ic: 'pipeline', label: 'Pending AMC + estimates', value: cu(Pp.pendingTotal, 'lkr', 'p.pending'), color: 'var(--s7)',
+      ${kpi({ ic: 'pipeline', needs: ['amcPendingList', 'estimatePendingList'], label: 'Pending AMC + estimates', value: cu(Pp.pendingTotal, 'lkr', 'p.pending'), color: 'var(--s7)',
         sub: `AMC ${lkr(Pp.amcTotal)} · Estimates ${lkr(Pp.estTotal)}` })}
-      ${kpi({ ic: 'service', label: 'Copier coordinators vs target', value: cu(m.service.coordPct, 'pct', 's.coord'), color: 'var(--s1)',
+      ${kpi({ ic: 'service', needs: ['copierCoordinatorsList'], label: 'Copier coordinators vs target', value: cu(m.service.coordPct, 'pct', 's.coord'), color: 'var(--s1)',
         sub: `${lkr(m.service.coordActual)} of ${lkr(m.service.coordTarget)}`, meterHtml: meter(m.service.coordPct, { pace: P.elapsedPct }) })}
-      ${kpi({ ic: 'calendar', label: 'Estimates generated', value: cu(Pp.genTotal, 'int', 'p.gen'), color: 'var(--s4)',
+      ${kpi({ ic: 'calendar', needs: ['dailyGenerateEstimateList'], label: 'Estimates generated', value: cu(Pp.genTotal, 'int', 'p.gen'), color: 'var(--s4)',
         sub: Pp.genLatest ? `${Pp.genLatest.count} on ${Analytics.shortDate(Pp.genLatest.date)} · ${Pp.genAvg.toFixed(1)}/day avg` : 'Month to date' })}
 
       ${card('Divisions vs projection', bars(divs.map(d => ({
         name: d.name, value: d.pct || 0, target: P.elapsedPct, color: 'var(--accent)',
         valueText: pct(d.pct), subText: lkr(d.actual),
         tip: `<b>${esc(d.name)}</b><br>${lkr(d.actual)} of ${lkr(d.projection)} (${pct(d.pct)})<br>Gap ${lkr(d.gap)}`
-      })), { max: maxPct }), { span: 'span-7', sub: `Bar = achieved %, tick = where the month is today (${pct(P.elapsedPct, 0)})` })}
-      ${card('What needs attention', `<div class="stack" style="gap:10px">${m.insights.slice(0, 4).map(it => insightCard(it, true)).join('')}</div>`,
+      })), { max: maxPct }), { span: 'span-7', needs: ['csbmProjectionList'], sub: `Bar = achieved %, tick = where the month is today (${pct(P.elapsedPct, 0)})` })}
+      ${card('What needs attention', m.insights.length ? `<div class="stack" style="gap:10px">${m.insights.slice(0, 4).map(it => insightCard(it, true)).join('')}</div>` : WAITING,
         { span: 'span-5', sub: 'Auto-analysed from live data', right: `<button class="pill s-info" data-go="insights">All ${m.insights.length}</button>` })}
     </div>`;
   }
@@ -143,14 +149,14 @@ const Views = (() => {
           <div class="strip" style="width:100%">
             <div class="mini"><div class="mini-k">Projection</div><div class="mini-v">${lkr(R.projection)}</div></div>
             <div class="mini"><div class="mini-k">Forecast</div><div class="mini-v">${lkr(R.forecast)}</div></div>
-          </div></div>`, { span: 'span-4', sub: paceLabel(m) })}
+          </div></div>`, { span: 'span-4', needs: ['csbmProjectionList'], sub: paceLabel(m) })}
       ${card('Division scorecard', `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Division</th><th class="r">Projection</th><th class="r">Actual</th><th class="r">Achieved</th><th class="r">Gap</th><th class="r">Share</th><th>Pace</th></tr></thead><tbody>${rows}</tbody></table></div>`,
-        { span: 'span-8', sub: 'Pace compares each division with the share of the month that has passed' })}
-      ${card('Revenue contribution', donut(topWithOther(divs, 'actual', 6), { format: lkr, center: `<div class="ring-value" style="font-size:22px">${lkr(R.actual)}</div><div class="ring-label">total</div>` }), { span: 'span-6', sub: 'Share of month-to-date actual' })}
+        { span: 'span-8', needs: ['csbmProjectionList'], sub: 'Pace compares each division with the share of the month that has passed' })}
+      ${card('Revenue contribution', donut(topWithOther(divs, 'actual', 6), { format: lkr, center: `<div class="ring-value" style="font-size:22px">${lkr(R.actual)}</div><div class="ring-label">total</div>` }), { span: 'span-6', needs: ['csbmProjectionList'], sub: 'Share of month-to-date actual' })}
       ${card('Gap to projection', bars([...divs].filter(d => d.gap > 0).sort((a, b) => b.gap - a.gap).map(d => ({
         name: d.name, value: d.gap, color: 'var(--s2)', valueText: lkr(d.gap), subText: `${pct(100 - (d.pct || 0), 0)} left`,
         tip: `<b>${esc(d.name)}</b><br>Needs ${lkr(P.daysLeft ? d.gap / P.daysLeft : d.gap)} a day`
-      }))), { span: 'span-6', sub: `Still to invoice before ${P.monthName} ends` })}
+      }))), { span: 'span-6', needs: ['csbmProjectionList'], sub: `Still to invoice before ${P.monthName} ends` })}
     </div>`;
   }
 
@@ -259,18 +265,18 @@ const Views = (() => {
     const pMax = S.printer[0] ? S.printer[0].actual : 1;
     const tMax = S.toner[0] ? S.toner[0].value : 1;
     return `<div class="grid">
-      ${kpi({ ic: 'box', label: 'Printer consumables sales', value: cu(S.printerTotal, 'lkr', 's.pc'), color: 'var(--s1)', sub: `${S.printer.length} sellers · top 3 = ${pct(S.printerTop3Share, 0)}` })}
-      ${kpi({ ic: 'target', label: 'Printer consumables vs target', value: S.printerTarget ? cu(Analytics.pct(S.printerTotal, S.printerTarget), 'pct', 's.pcp') : '—', color: 'var(--s7)',
+      ${kpi({ ic: 'box', needs: ['printerConsumablesList'], label: 'Printer consumables sales', value: cu(S.printerTotal, 'lkr', 's.pc'), color: 'var(--s1)', sub: `${S.printer.length} sellers · top 3 = ${pct(S.printerTop3Share, 0)}` })}
+      ${kpi({ ic: 'target', needs: ['printerConsumablesList'], label: 'Printer consumables vs target', value: S.printerTarget ? cu(Analytics.pct(S.printerTotal, S.printerTarget), 'pct', 's.pcp') : '—', color: 'var(--s7)',
         sub: S.printerTarget ? `${lkr(S.printerTarget)} target across ${S.printerWithTarget} sellers` : 'No targets in the sheet', meterHtml: S.printerTarget ? meter(Analytics.pct(S.printerTotal, S.printerTarget), { pace: m.period.elapsedPct }) : '' })}
-      ${kpi({ ic: 'sales', label: 'Toner sales value', value: cu(S.tonerTotal, 'lkr', 's.tn'), color: 'var(--s3)', sub: `${S.toner.length} sellers · top 3 = ${pct(S.tonerTop3Share, 0)}` })}
-      ${kpi({ ic: 'box', label: 'Toner units sold', value: cu(S.tonerQty, 'int', 's.tq'), color: 'var(--s4)', sub: `Avg ${lkr(S.tonerAvgUnit)} per unit` })}
+      ${kpi({ ic: 'sales', needs: ['tonerSalesList'], label: 'Toner sales value', value: cu(S.tonerTotal, 'lkr', 's.tn'), color: 'var(--s3)', sub: `${S.toner.length} sellers · top 3 = ${pct(S.tonerTop3Share, 0)}` })}
+      ${kpi({ ic: 'box', needs: ['tonerSalesList'], label: 'Toner units sold', value: cu(S.tonerQty, 'int', 's.tq'), color: 'var(--s4)', sub: `Avg ${lkr(S.tonerAvgUnit)} per unit` })}
       ${card('Printer consumables leaderboard', `<div class="lb">${S.printer.slice(0, 10).map((r, i) => lbRow(r, i, {
         value: `${lkr(r.actual)}<small>${r.pct != null ? pct(r.pct) + ' of target' : 'no target'}</small>`,
         sub: r.target ? `Target ${lkr(r.target)}` : 'Target not set', share: (r.actual / pMax) * 100, color: 'var(--s1)'
-      })).join('')}</div>`, { span: 'span-6', sub: `Top ${Math.min(10, S.printer.length)} of ${S.printer.length}` })}
+      })).join('')}</div>`, { span: 'span-6', needs: ['printerConsumablesList'], sub: `Top ${Math.min(10, S.printer.length)} of ${S.printer.length}` })}
       ${card('Toner sales leaderboard', `<div class="lb">${S.toner.slice(0, 10).map((r, i) => lbRow(r, i, {
         value: `${lkr(r.value)}<small>${r.qty} units</small>`, sub: `${pct(Analytics.pct(r.value, S.tonerTotal))} of toner sales`, share: (r.value / tMax) * 100, color: 'var(--s3)'
-      })).join('')}</div>`, { span: 'span-6', sub: `Top ${Math.min(10, S.toner.length)} of ${S.toner.length}` })}
+      })).join('')}</div>`, { span: 'span-6', needs: ['tonerSalesList'], sub: `Top ${Math.min(10, S.toner.length)} of ${S.toner.length}` })}
     </div>`;
   }
 
@@ -279,23 +285,23 @@ const Views = (() => {
     const S = m.service, P = m.period;
     const tMax = S.techs[0] ? S.techs[0].total : 1;
     return `<div class="grid">
-      ${kpi({ ic: 'service', label: 'Coordinators invoiced', value: cu(S.coordActual, 'lkr', 'sv.ca'), color: 'var(--s1)', sub: `${pct(S.coordPct)} of ${lkr(S.coordTarget)}`, meterHtml: meter(S.coordPct, { pace: P.elapsedPct }) })}
-      ${kpi({ ic: 'team', label: 'Technician turnover', value: cu(S.techTotal, 'lkr', 'sv.tt'), color: 'var(--s3)', sub: `${S.techs.length} technicians · avg ${lkr(S.techAvg)}` })}
-      ${kpi({ ic: 'invoice', label: 'Estimate turnover', value: cu(S.techEstimate, 'lkr', 'sv.te'), color: 'var(--s7)', sub: `${pct(Analytics.pct(S.techEstimate, S.techTotal), 0)} of technician turnover` })}
-      ${kpi({ ic: 'calendar', label: 'AMC turnover', value: cu(S.techAmc, 'lkr', 'sv.ta'), color: 'var(--s4)', sub: `${pct(Analytics.pct(S.techAmc, S.techTotal), 0)} of technician turnover` })}
+      ${kpi({ ic: 'service', needs: ['copierCoordinatorsList'], label: 'Coordinators invoiced', value: cu(S.coordActual, 'lkr', 'sv.ca'), color: 'var(--s1)', sub: `${pct(S.coordPct)} of ${lkr(S.coordTarget)}`, meterHtml: meter(S.coordPct, { pace: P.elapsedPct }) })}
+      ${kpi({ ic: 'team', needs: ['copierTechniciansList'], label: 'Technician turnover', value: cu(S.techTotal, 'lkr', 'sv.tt'), color: 'var(--s3)', sub: `${S.techs.length} technicians · avg ${lkr(S.techAvg)}` })}
+      ${kpi({ ic: 'invoice', needs: ['copierTechniciansList'], label: 'Estimate turnover', value: cu(S.techEstimate, 'lkr', 'sv.te'), color: 'var(--s7)', sub: `${pct(Analytics.pct(S.techEstimate, S.techTotal), 0)} of technician turnover` })}
+      ${kpi({ ic: 'calendar', needs: ['copierTechniciansList'], label: 'AMC turnover', value: cu(S.techAmc, 'lkr', 'sv.ta'), color: 'var(--s4)', sub: `${pct(Analytics.pct(S.techAmc, S.techTotal), 0)} of technician turnover` })}
       ${card('Copier coordinators', bars(S.coordinators.map(c => ({
         person: c, name: c.name, sub: c.role ? (c.role === 'EST' ? 'Estimates' : 'AMC') : '', value: c.actual, target: c.target, color: 'var(--s1)',
         valueText: lkr(c.actual), subText: c.pct != null ? pct(c.pct) : 'no target',
         tip: `<b>${esc(c.name)}${c.role ? ' ' + c.role : ''}</b><br>${lkr(c.actual)} of ${lkr(c.target)}`
-      }))), { span: 'span-6', sub: 'Bar = invoiced, tick = monthly target' })}
+      }))), { span: 'span-6', needs: ['copierCoordinatorsList'], sub: 'Bar = invoiced, tick = monthly target' })}
       ${card('Team leaders', bars(S.teamLeaders.map(t => ({
         person: t, name: t.name, value: t.actual, target: t.target, color: 'var(--s7)', valueText: lkr(t.actual), subText: pct(t.pct),
         tip: `<b>${esc(t.name)}</b><br>${lkr(t.actual)} of ${lkr(t.target)}`
-      }))), { span: 'span-6', sub: 'Bar = invoiced, tick = monthly target' })}
+      }))), { span: 'span-6', needs: ['copierTeamLeadersList'], sub: 'Bar = invoiced, tick = monthly target' })}
       ${card('Top technicians', `<div class="lb">${S.techs.slice(0, 8).map((t, i) => lbRow(t, i, {
         value: `${lkr(t.total)}<small>${t.area}</small>`, sub: `Estimates ${lkr(t.estimate)} · AMC ${lkr(t.amc)}`, share: (t.total / tMax) * 100, color: 'var(--s3)'
-      })).join('')}</div>`, { span: 'span-7', sub: `Top 8 of ${S.techs.length} by total turnover` })}
-      ${card('Turnover by area', donut(topWithOther(S.areas, 'total', 6, 'area'), { format: lkr, center: `<div class="ring-value" style="font-size:22px">${S.areas.length}</div><div class="ring-label">areas</div>` }), { span: 'span-5' })}
+      })).join('')}</div>`, { span: 'span-7', needs: ['copierTechniciansList'], sub: `Top 8 of ${S.techs.length} by total turnover` })}
+      ${card('Turnover by area', donut(topWithOther(S.areas, 'total', 6, 'area'), { format: lkr, center: `<div class="ring-value" style="font-size:22px">${S.areas.length}</div><div class="ring-label">areas</div>` }), { span: 'span-5', needs: ['copierTechniciansList'] })}
     </div>`;
   }
 
@@ -310,20 +316,20 @@ const Views = (() => {
       tip: `<b>${esc(Analytics.shortDate(d))}</b><br>` + Pp.gen.map(g => `${esc(g.name)}: ${(g.days[di] && g.days[di].count) || 0}`).join('<br>')
     }));
     return `<div class="grid">
-      ${kpi({ ic: 'invoice', label: 'Invoiced today', value: cu(Pp.todayTotal, 'lkr', 'p.today'), color: 'var(--s3)', sub: `AMC ${lkr(Pp.todayAmc)} · Estimates ${lkr(Pp.todayEstimate)}` })}
-      ${kpi({ ic: 'calendar', label: 'AMC pending', value: cu(Pp.amcTotal, 'lkr', 'p.amc'), color: 'var(--s1)', sub: `${Pp.amc.length} coordinators` })}
-      ${kpi({ ic: 'pipeline', label: 'Estimates pending', value: cu(Pp.estTotal, 'lkr', 'p.est'), color: 'var(--s7)', sub: `${Pp.est.length} coordinators` })}
-      ${kpi({ ic: 'call', label: 'Follow-up calls', value: cu(Fu.pct, 'pct', 'fu.pct'), color: 'var(--s4)', sub: `${int(Fu.achieved)} of ${int(Fu.target)} · ${Fu.onPace} on pace`, meterHtml: meter(Fu.pct, { pace: P.elapsedPct }) })}
-      ${card("Today's invoicing", bars(Pp.dailyCopier.map(d => ({ person: d, name: d.name, sub: d.role === 'EST' ? 'Estimates' : d.role === 'AMC' ? 'AMC' : '', value: d.value, color: 'var(--s3)', valueText: lkr(d.value) }))), { span: 'span-4', sub: 'Copier invoices by coordinator' })}
-      ${card('AMC pending', bars(Pp.amc.map(d => ({ person: d, name: d.name, value: d.value, color: 'var(--s1)', valueText: lkr(d.value), subText: pct(Analytics.pct(d.value, Pp.amcTotal), 0) }))), { span: 'span-4', sub: lkr(Pp.amcTotal) + ' total' })}
-      ${card('Estimates pending', bars(Pp.est.map(d => ({ person: d, name: d.name, value: d.value, color: 'var(--s7)', valueText: lkr(d.value), subText: pct(Analytics.pct(d.value, Pp.estTotal), 0) }))), { span: 'span-4', sub: lkr(Pp.estTotal) + ' total' })}
+      ${kpi({ ic: 'invoice', needs: ['dailyCopierInvoicedList', 'dailyAmcInvoicedList', 'dailyEstimateInvoicedList'], label: 'Invoiced today', value: cu(Pp.todayTotal, 'lkr', 'p.today'), color: 'var(--s3)', sub: `AMC ${lkr(Pp.todayAmc)} · Estimates ${lkr(Pp.todayEstimate)}` })}
+      ${kpi({ ic: 'calendar', needs: ['amcPendingList'], label: 'AMC pending', value: cu(Pp.amcTotal, 'lkr', 'p.amc'), color: 'var(--s1)', sub: `${Pp.amc.length} coordinators` })}
+      ${kpi({ ic: 'pipeline', needs: ['estimatePendingList'], label: 'Estimates pending', value: cu(Pp.estTotal, 'lkr', 'p.est'), color: 'var(--s7)', sub: `${Pp.est.length} coordinators` })}
+      ${kpi({ ic: 'call', needs: ['followUpCallsList'], label: 'Follow-up calls', value: cu(Fu.pct, 'pct', 'fu.pct'), color: 'var(--s4)', sub: `${int(Fu.achieved)} of ${int(Fu.target)} · ${Fu.onPace} on pace`, meterHtml: meter(Fu.pct, { pace: P.elapsedPct }) })}
+      ${card("Today's invoicing", bars(Pp.dailyCopier.map(d => ({ person: d, name: d.name, sub: d.role === 'EST' ? 'Estimates' : d.role === 'AMC' ? 'AMC' : '', value: d.value, color: 'var(--s3)', valueText: lkr(d.value) }))), { span: 'span-4', needs: ['dailyCopierInvoicedList'], sub: 'Copier invoices by coordinator' })}
+      ${card('AMC pending', bars(Pp.amc.map(d => ({ person: d, name: d.name, value: d.value, color: 'var(--s1)', valueText: lkr(d.value), subText: pct(Analytics.pct(d.value, Pp.amcTotal), 0) }))), { span: 'span-4', needs: ['amcPendingList'], sub: lkr(Pp.amcTotal) + ' total' })}
+      ${card('Estimates pending', bars(Pp.est.map(d => ({ person: d, name: d.name, value: d.value, color: 'var(--s7)', valueText: lkr(d.value), subText: pct(Analytics.pct(d.value, Pp.estTotal), 0) }))), { span: 'span-4', needs: ['estimatePendingList'], sub: lkr(Pp.estTotal) + ' total' })}
       ${card('Estimates generated per day', `${columns(genCols, { height: 200 })}
         <div class="legend inline" style="margin-top:14px">${coordNames.map((n, i) => `<div class="legend-row"><span class="sw" style="--c:${series(i)}"></span>${UI.staffPhoto(Pp.gen[i], 24)}<span class="nm">${esc(n)}</span><span class="vl">${Pp.gen[i].mtd}</span></div>`).join('')}</div>`,
-        { span: 'span-6', sub: `${Pp.genTotal} this month · ${Pp.genAvg.toFixed(1)} a day` })}
+        { span: 'span-6', needs: ['dailyGenerateEstimateList'], sub: `${Pp.genTotal} this month · ${Pp.genAvg.toFixed(1)} a day` })}
       ${card('Follow-up calls by coordinator', bars(Fu.list.map(r => ({
         person: r, name: r.name, value: r.pct, target: P.elapsedPct, color: 'var(--s4)', valueText: pct(r.pct, 0), subText: `${r.achieved}/${r.target}`,
         tip: `<b>${esc(r.name)}</b><br>${r.achieved} of ${r.target} calls · ${r.perDay}/day`
-      })), { max: Math.max(100, ...Fu.list.map(r => r.pct)), compact: true }), { span: 'span-6', sub: 'Bar = achieved %, tick = month pace' })}
+      })), { max: Math.max(100, ...Fu.list.map(r => r.pct)), compact: true }), { span: 'span-6', needs: ['followUpCallsList'], sub: 'Bar = achieved %, tick = month pace' })}
     </div>`;
   }
 
@@ -344,17 +350,17 @@ const Views = (() => {
             <div class="mini"><div class="mini-k">Largest exposure</div><div class="mini-v" style="font-size:15px">${esc(Dt.departments[0] ? Dt.departments[0].name : '—')}</div></div>
           </div></div>
           ${ring({ pct: Dt.pct, size: 190, stroke: 16, color: 'var(--critical)', gradient: false, center: `<div class="ring-value" style="font-size:36px">${cu(Dt.pct, 'pct', 'dt.pct')}</div>`, label: 'over 90 days' })}
-        </div>`, { span: 'span-8' })}
-      ${card('Who holds the overdue debt', donut(topWithOther(Dt.departments, 'over90', 5), { format: lkr, size: 150, stroke: 20 }), { span: 'span-4' })}
+        </div>`, { span: 'span-8', needs: ['csbmDebtorsList'], waitTitle: 'Total debtors' })}
+      ${card('Who holds the overdue debt', donut(topWithOther(Dt.departments, 'over90', 5), { format: lkr, size: 150, stroke: 20 }), { span: 'span-4', needs: ['csbmDebtorsList'] })}
       ${card('Debtors by department', `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Department</th><th class="r">Total</th><th class="r">Over 90</th><th class="r">Ratio</th><th>Current vs over 90</th></tr></thead><tbody>${rows}</tbody></table></div>
         <div class="legend inline" style="margin-top:12px"><div class="legend-row"><span class="sw" style="--c:var(--s1)"></span><span class="nm">Current</span></div><div class="legend-row"><span class="sw" style="--c:var(--critical)"></span><span class="nm">Over 90 days</span></div></div>`,
-        { span: 'span-12', sub: 'Sorted by overdue amount' })}
+        { span: 'span-12', needs: ['csbmDebtorsList'], sub: 'Sorted by overdue amount' })}
     </div>`;
   }
 
   // --------------------------------------------------------------- 8. Champions
   function champions(m) {
-    if (!m.champions.length) return `<div class="grid">${card('', '<div class="empty"><h3>No champions yet</h3><p>Rankings appear as soon as data arrives.</p></div>')}</div>`;
+    if (!m.champions.length) return `<div class="grid">${card('', '<div class="empty"><h3>Waiting for data</h3><p>Rankings appear as soon as data arrives.</p></div>')}</div>`;
     return `<div class="champs">${m.champions.map(c => `
       <article class="champ anim" style="--i:${nextI()}">
         <div class="champ-cat">${esc(c.category)}</div>
@@ -368,6 +374,7 @@ const Views = (() => {
 
   // --------------------------------------------------------------- 9. Insights
   function insights(m) {
+    if (!m.insights.length) return `<div class="grid">${card('All findings', WAITING)}</div>`;
     const groups = ['critical', 'warning', 'good', 'info'];
     const counts = Object.fromEntries(groups.map(g => [g, m.insights.filter(i => i.severity === g).length]));
     return `<div class="grid">

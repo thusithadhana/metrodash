@@ -189,6 +189,7 @@ const Analytics = (() => {
     return {
       amc, est, amcTotal, estTotal, pendingTotal: amcTotal + estTotal,
       dailyCopier, dailyAmc, dailyEstimate,
+      dailyReady: Array.isArray(D.dailyCopierInvoicedList),
       todayTotal, todayAmc: sum(dailyAmc, 'value'), todayEstimate: sum(dailyEstimate, 'value'),
       copierRequired,
       todayVsRequired: copierRequired ? pct(todayTotal, copierRequired) : null,
@@ -350,7 +351,7 @@ const Analytics = (() => {
       add('info', 'Pipeline', 'Pending AMC and estimates', `${fmtLkr(Pp.pendingTotal)} waiting: AMC ${fmtLkr(Pp.amcTotal)}, estimates ${fmtLkr(Pp.estTotal)}.` +
         (R.gap > 0 ? ` That is ${fmtPct(pct(Pp.pendingTotal, R.gap))} of the remaining revenue gap.` : ''), 'pipeline');
     }
-    if (Pp.copierRequired && Pp.todayTotal >= 0) {
+    if (Pp.copierRequired && Pp.dailyReady) {
       add(Pp.todayVsRequired >= 100 ? 'good' : Pp.todayVsRequired >= 60 ? 'warning' : 'critical', 'Pipeline', "Today's copier invoicing vs need",
         `${fmtLkr(Pp.todayTotal)} invoiced today; copier division needs about ${fmtLkr(Pp.copierRequired)} a day to reach projection.`, 'pipeline');
     }

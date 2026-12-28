@@ -399,8 +399,8 @@ const GoogleSheetsAPI = {
       lastSuccessTimestamp: successCount > 0 ? Date.now() : (DashboardData.sheetsSyncState && DashboardData.sheetsSyncState.lastSuccessTimestamp) || null,
       successCount,
       totalGids,
-      errorMessage: successCount === 0 ? "Using verified cached baseline telemetry." : null,
-      detailedDiagnostics: `Synchronized ${successCount} of ${totalGids} Google Sheets online.\nSpreadsheet ID: ${sheetId}\nCSBM Divisions: ${DashboardData.csbmProjectionList.length}\nTechnicians Active: ${DashboardData.copierTechniciansList.length}`
+      errorMessage: successCount === 0 ? "Google Sheets could not be reached." : null,
+      detailedDiagnostics: `Synchronized ${successCount} of ${totalGids} Google Sheets online.\nSpreadsheet ID: ${sheetId}\nCSBM Divisions: ${(DashboardData.csbmProjectionList || []).length}\nTechnicians Active: ${(DashboardData.copierTechniciansList || []).length}`
     };
 
     return { successCount, totalGids };

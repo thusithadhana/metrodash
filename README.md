@@ -67,7 +67,7 @@ All figures, rankings, champions and insights are recalculated from the live dat
 | `public/assets/js/views.js` | The pages (nine slides + About) |
 | `public/assets/js/viz.js`, `ui.js` | Charts, counters, avatars, tooltips |
 | `public/assets/js/app.js` | Navigation, slideshow, refresh loop, transitions |
-| `public/assets/js/data.js` | Offline fallback numbers, shown only until the first sync succeeds |
+| `public/assets/js/data.js` | The empty data store. It holds no figures: cards say "Waiting for data" until their sheet tab has been read |
 | `public/assets/css/app.css` | All styling (dark and light themes) |
 
 The previous design is kept in `_backup_2026-12-07_before_redesign/`.
