@@ -37,6 +37,12 @@ const Viz = (() => {
       </div>`;
   }
 
+  function barName(it) {
+    const text = `${esc(it.name)}${it.sub ? `<small>${esc(it.sub)}</small>` : ''}`;
+    const photo = UI.staffPhoto(it.person);
+    return photo ? `<div class="bar-name with-photo">${photo}<span>${text}</span></div>` : `<div class="bar-name">${text}</div>`;
+  }
+
   // Horizontal bars: name | bar (+target tick) | value. Bars cap at 100% of max.
   function bars(items, { max = null, compact = false } = {}) {
     const m = max || Math.max(1, ...items.map(it => Math.max(Number(it.value) || 0, Number(it.target) || 0)));
@@ -45,7 +51,7 @@ const Viz = (() => {
       const t = it.target ? clamp((it.target / m) * 100, 0, 100) : null;
       return `
         <div class="bar-row${compact ? ' compact' : ''}" ${it.tip ? `data-tip="${esc(it.tip)}"` : ''}>
-          <div class="bar-name">${esc(it.name)}${it.sub ? `<small>${esc(it.sub)}</small>` : ''}</div>
+          ${barName(it)}
           <div class="bar-track">
             <div class="bar-fill grow" style="width:${w}%;--c:${it.color || 'var(--accent)'};--i:${i}"></div>
             ${t != null ? `<div class="bar-target pop" style="left:calc(${t}% - 1px);--i:${i}"></div>` : ''}

@@ -56,13 +56,19 @@ const UI = (() => {
   const GRADS = [['#338ced', '#22c3e6'], ['#9887ef', '#338ced'], ['#00a888', '#22c3e6'], ['#e24d8b', '#9887ef'], ['#e76624', '#d28e05'], ['#0aac23', '#00a888'], ['#eb6263', '#e24d8b'], ['#d28e05', '#e76624']];
   const hash = s => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
 
+  // Staff photo from the sheet's "Photos" tab, matched on the name as the sheet writes it.
+  const staffPhotoUrl = person => (DashboardData.staffPhotos || {})[GoogleSheetsAPI.photoKey(person.raw || person.name)] || null;
+
   function avatar(person, size = 40, extra = '') {
     const [c1, c2] = GRADS[hash(person.id || person.name) % GRADS.length];
-    const src = person.avatarUrl && window.SalesFeedAPI ? SalesFeedAPI.avatarSrc(person.avatarUrl) : null;
+    const src = person.avatarUrl && window.SalesFeedAPI ? SalesFeedAPI.avatarSrc(person.avatarUrl) : staffPhotoUrl(person);
     return `<span class="av" style="--size:${size}px;--ac1:${c1};--ac2:${c2}">` +
-      (src ? `<img data-src="${esc(src)}" alt="" decoding="async">` : '') +
+      (src ? `<img data-src="${esc(src)}" alt="" decoding="async" referrerpolicy="no-referrer">` : '') +
       `<span class="ini">${esc(initials(person.name))}</span>${extra}</span>`;
   }
+
+  // For rows that had no picture before: the photo when there is one, otherwise nothing.
+  const staffPhoto = (person, size = 28) => (person && staffPhotoUrl(person) ? avatar(person, size) : '');
 
   // Photos load once (the server caches them a day); failures fall back to initials.
   function loadAvatars(root) {
@@ -179,7 +185,7 @@ const UI = (() => {
     return s < 60 ? `${s}s ago` : s < 3600 ? `${Math.floor(s / 60)}m ago` : `${Math.floor(s / 3600)}h ago`;
   };
 
-  return { esc, lkr, pct, int, icon, initials, avatar, loadAvatars, cu, animateCounts, initTooltips, initSpotlight, colomboTime, ago, secondsAgo };
+  return { esc, lkr, pct, int, icon, initials, avatar, staffPhoto, loadAvatars, cu, animateCounts, initTooltips, initSpotlight, colomboTime, ago, secondsAgo };
 })();
 
 if (typeof window !== 'undefined') window.UI = UI;

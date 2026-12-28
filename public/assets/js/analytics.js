@@ -105,6 +105,7 @@ const Analytics = (() => {
     const coordinators = targetList(D.copierCoordinatorsList, 'coordinator');
     const teamLeaders = targetList(D.copierTeamLeadersList, 'teamLeader');
     const techs = clean(D.copierTechniciansList).filter(t => !isTotalRow(t.technicianName)).map(t => ({
+      raw: t.technicianName,
       name: titleCase(String(t.technicianName).replace(/\s*\(.*\)\s*/, ' ')),
       area: titleCase(String(t.area || 'Other').trim() || 'Other'),
       amc: num(t.amcTurnover),
@@ -135,11 +136,11 @@ const Analytics = (() => {
 
   function sales(D) {
     const printer = clean(D.printerConsumablesList).filter(r => !isTotalRow(r.salesperson) && (num(r.actualAmount) > 0 || num(r.targetAmount) > 0)).map(r => ({
-      name: titleCase(r.salesperson), target: num(r.targetAmount), actual: num(r.actualAmount),
+      raw: r.salesperson, name: titleCase(r.salesperson), target: num(r.targetAmount), actual: num(r.actualAmount),
       pct: num(r.targetAmount) > 0 ? pct(r.actualAmount, r.targetAmount) : null
     })).sort(byDesc('actual'));
     const toner = clean(D.tonerSalesList).filter(r => !isTotalRow(r.salesperson) && (num(r.salesValue) > 0 || num(r.quantity) > 0)).map(r => ({
-      name: titleCase(r.salesperson), qty: num(r.quantity), value: num(r.salesValue),
+      raw: r.salesperson, name: titleCase(r.salesperson), qty: num(r.quantity), value: num(r.salesValue),
       target: num(r.targetAmount), pct: num(r.targetAmount) > 0 ? pct(r.salesValue, r.targetAmount) : null
     })).sort(byDesc('value'));
     const printerTotal = sum(printer, 'actual');
@@ -158,12 +159,12 @@ const Analytics = (() => {
   }
 
   function pipeline(D, P, rev) {
-    const amc = clean(D.amcPendingList).filter(r => !isTotalRow(r.coordinator)).map(r => ({ name: titleCase(r.coordinator), value: num(r.pendingAmount) })).sort(byDesc('value'));
+    const amc = clean(D.amcPendingList).filter(r => !isTotalRow(r.coordinator)).map(r => ({ raw: r.coordinator, name: titleCase(r.coordinator), value: num(r.pendingAmount) })).sort(byDesc('value'));
     const est = clean(D.estimatePendingList).filter(r => !isTotalRow(r.coordinator)).map(r => {
-      const p = personName(r.coordinator); return { name: p.name, role: p.role, value: num(r.pendingAmount) };
+      const p = personName(r.coordinator); return { raw: r.coordinator, name: p.name, role: p.role, value: num(r.pendingAmount) };
     }).sort(byDesc('value'));
     const daily = (list) => clean(list).filter(r => !isTotalRow(r.coordinator)).map(r => {
-      const p = personName(r.coordinator); return { name: p.name, role: p.role, value: num(r.invoicedValue) };
+      const p = personName(r.coordinator); return { raw: r.coordinator, name: p.name, role: p.role, value: num(r.invoicedValue) };
     }).sort(byDesc('value'));
     const dailyCopier = daily(D.dailyCopierInvoicedList);
     const dailyAmc = daily(D.dailyAmcInvoicedList);
@@ -177,6 +178,7 @@ const Analytics = (() => {
     // Estimate generation per coordinator per day
     const dates = clean(D.dailyGenerateEstimateDates);
     const gen = clean(D.dailyGenerateEstimateList).filter(r => !isTotalRow(r.coordinator)).map(r => ({
+      raw: r.coordinator,
       name: titleCase(r.coordinator),
       days: clean(r.days).map(d => ({ date: d.date, count: num(d.count) })),
       latest: num(r.todayCount), previous: num(r.yesterdayCount), mtd: num(r.monthToDateCount)
@@ -199,6 +201,7 @@ const Analytics = (() => {
 
   function followUps(D, P) {
     const list = clean(D.followUpCallsList).filter(r => !isTotalRow(r.coordinator)).map(r => ({
+      raw: r.coordinator,
       name: personName(r.coordinator).name,
       achieved: num(r.achievedCalls), target: num(r.targetCalls) || 600,
       perDay: num(r.avgCallsPerDay)
@@ -267,19 +270,19 @@ const Analytics = (() => {
       if (r) add('Monthly visit leader', r.name, `${r.progress}%`, `${r.monthVisits} of ${r.monthTarget} visits`, { rep: r, kind: 'rep' });
     }
     const c = [...m.service.coordinators].filter(x => x.pct != null).sort((a, b) => b.pct - a.pct)[0];
-    if (c) add('Top copier coordinator', c.name + (c.role ? ` (${c.role})` : ''), fmtPct(c.pct), `${fmtLkr(c.actual)} invoiced`);
+    if (c) add('Top copier coordinator', c.name + (c.role ? ` (${c.role})` : ''), fmtPct(c.pct), `${fmtLkr(c.actual)} invoiced`, { raw: c.raw });
     const tl = m.service.teamLeaders.filter(x => x.pct != null).sort((a, b) => b.pct - a.pct)[0];
-    if (tl) add('Top team leader', tl.name, fmtPct(tl.pct), `${fmtLkr(tl.actual)} of ${fmtLkr(tl.target)}`);
+    if (tl) add('Top team leader', tl.name, fmtPct(tl.pct), `${fmtLkr(tl.actual)} of ${fmtLkr(tl.target)}`, { raw: tl.raw });
     const t = m.service.techs[0];
-    if (t) add('Top copier technician', t.name, fmtLkr(t.total), `${t.area} • ${fmtPct(pct(t.total, m.service.techTotal))} of team turnover`);
+    if (t) add('Top copier technician', t.name, fmtLkr(t.total), `${t.area} • ${fmtPct(pct(t.total, m.service.techTotal))} of team turnover`, { raw: t.raw });
     const p = m.sales.printer[0];
-    if (p) add('Printer consumables leader', p.name, fmtLkr(p.actual), p.pct != null ? `${fmtPct(p.pct)} of target` : 'No target set');
+    if (p) add('Printer consumables leader', p.name, fmtLkr(p.actual), p.pct != null ? `${fmtPct(p.pct)} of target` : 'No target set', { raw: p.raw });
     const tn = m.sales.toner[0];
-    if (tn) add('Toner sales leader', tn.name, fmtLkr(tn.value), `${tn.qty} units`);
+    if (tn) add('Toner sales leader', tn.name, fmtLkr(tn.value), `${tn.qty} units`, { raw: tn.raw });
     const f = m.followUps.list[0];
-    if (f && f.achieved > 0) add('Follow-up calls champion', f.name, fmtPct(f.pct), `${f.achieved} of ${f.target} calls`);
+    if (f && f.achieved > 0) add('Follow-up calls champion', f.name, fmtPct(f.pct), `${f.achieved} of ${f.target} calls`, { raw: f.raw });
     const g = m.pipeline.gen[0];
-    if (g && g.mtd > 0) add('Estimate generation leader', g.name, `${g.mtd} estimates`, 'Month to date');
+    if (g && g.mtd > 0) add('Estimate generation leader', g.name, `${g.mtd} estimates`, 'Month to date', { raw: g.raw });
     return out;
   }
 
@@ -389,12 +392,13 @@ const Analytics = (() => {
   }
 
   // ---------------------------------------------------------------- format
+  // Same rule as the smartboard app: millions from one million up ("LKR 1.25M",
+  // "LKR 84.0M"), the full figure below that ("LKR 448,721").
   function fmtLkr(v) {
-    const n = num(v), a = Math.abs(n);
-    if (a >= 1e9) return `LKR ${(n / 1e9).toFixed(2)}B`;
-    if (a >= 1e6) return `LKR ${(n / 1e6).toFixed(a >= 1e8 ? 0 : 1)}M`;
-    if (a >= 1e3) return `LKR ${(n / 1e3).toFixed(0)}K`;
-    return `LKR ${Math.round(n)}`;
+    const n = num(v), a = Math.round(Math.abs(n));
+    const fixed = (x, d) => x.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+    const text = a >= 9995000 ? `${fixed(a / 1e6, 1)}M` : a >= 1e6 ? `${fixed(a / 1e6, 2)}M` : fixed(a, 0);
+    return `${n < 0 && a > 0 ? '-' : ''}LKR ${text}`;
   }
   function fmtPct(v, digits) {
     if (v == null || !Number.isFinite(Number(v))) return '—';

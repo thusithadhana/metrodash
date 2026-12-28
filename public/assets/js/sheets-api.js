@@ -109,6 +109,44 @@ const GoogleSheetsAPI = {
     return null;
   },
 
+  // Staff photos: an optional tab named "Photos" with the columns Name and Photo,
+  // filled by the MetroDash Staff Photos program. Same rules as the smartboard app.
+  photoKey(name) {
+    return String(name || "").toUpperCase().replace(/[.\s]+/g, " ").trim().replace(/ AMC$/, "").replace(/ EST$/, "").trim();
+  },
+
+  // A Drive share link opens a web page, so it is turned into a picture address.
+  photoUrl(link) {
+    const url = String(link || "").trim();
+    if (!url.startsWith("https://")) return null;
+    const m = url.match(/^https:\/\/(?:drive|docs)\.google\.com\/(?:file\/d\/|(?:open|uc|thumbnail)\?(?:[^#]*&)?id=)([A-Za-z0-9_-]{10,})/);
+    return m ? `https://drive.google.com/thumbnail?id=${m[1]}&sz=w400` : url;
+  },
+
+  // Google answers with the first tab when "Photos" does not exist, so anything
+  // without the two headings counts as no photos.
+  parsePhotos(rows) {
+    const head = rows[0] || [];
+    if (!/name/i.test(head[0] || "") || !/photo/i.test(head[1] || "")) return {};
+    const photos = {};
+    rows.slice(1).forEach(cols => {
+      const key = this.photoKey(cols[0]);
+      const url = this.photoUrl(cols[1]);
+      if (key && url) photos[key] = url;
+    });
+    return photos;
+  },
+
+  // When the tab cannot be read, the photos already on screen stay.
+  async syncPhotos(sheetId) {
+    try {
+      const resp = await fetch(`https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?tqx=out:csv&headers=1&sheet=Photos`);
+      if (!resp.ok) return;
+      const text = await resp.text();
+      if (!text.includes("<html")) DashboardData.staffPhotos = this.parsePhotos(this.parseCsvLines(text));
+    } catch (_e) { }
+  },
+
   async syncAllSheets(onProgress) {
     const sheetId = this.extractSpreadsheetId(this.spreadsheetUrl);
     let successCount = 0;
@@ -127,7 +165,7 @@ const GoogleSheetsAPI = {
       return { key, csv: null };
     });
 
-    const results = await Promise.all(fetchPromises);
+    const [results] = await Promise.all([Promise.all(fetchPromises), this.syncPhotos(sheetId)]);
 
     // Apply live parsed data if fetched
     results.forEach(({ key, csv }) => {

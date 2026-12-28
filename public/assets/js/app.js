@@ -125,7 +125,7 @@ const App = {
 
   sheetSignature() {
     const D = DashboardData;
-    const keys = ['csbmProjectionList', 'csbmDebtorsList', 'copierCoordinatorsList', 'copierTeamLeadersList', 'copierTechniciansList', 'printerConsumablesList', 'tonerSalesList', 'amcPendingList', 'estimatePendingList', 'followUpCallsList', 'dailyCopierInvoicedList', 'dailyAmcInvoicedList', 'dailyEstimateInvoicedList', 'dailyGenerateEstimateList'];
+    const keys = ['csbmProjectionList', 'csbmDebtorsList', 'copierCoordinatorsList', 'copierTeamLeadersList', 'copierTechniciansList', 'printerConsumablesList', 'tonerSalesList', 'amcPendingList', 'estimatePendingList', 'followUpCallsList', 'dailyCopierInvoicedList', 'dailyAmcInvoicedList', 'dailyEstimateInvoicedList', 'dailyGenerateEstimateList', 'staffPhotos'];
     return JSON.stringify(keys.map(k => D[k]));
   },
   fieldSignature() {

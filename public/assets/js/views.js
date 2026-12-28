@@ -47,7 +47,7 @@ const Views = (() => {
     const rk = i < 3 ? ` r${i + 1}` : '';
     return `<div class="lb-row anim" style="--i:${nextI()}">
       <span class="rank${rk}">${i + 1}</span>
-      ${avatar(person || { name: r.name }, 36)}
+      ${avatar(person || r, 36)}
       <div class="lb-main"><div class="lb-name">${esc(r.name)}</div>${sub ? `<div class="lb-sub">${sub}</div>` : ''}
         ${share != null ? `<div class="lb-bar"><span class="grow" style="width:${Math.max(2, Math.min(100, share))}%;--c:${color};--i:${i}"></span></div>` : ''}</div>
       <div class="lb-val">${value}</div></div>`;
@@ -284,12 +284,12 @@ const Views = (() => {
       ${kpi({ ic: 'invoice', label: 'Estimate turnover', value: cu(S.techEstimate, 'lkr', 'sv.te'), color: 'var(--s7)', sub: `${pct(Analytics.pct(S.techEstimate, S.techTotal), 0)} of technician turnover` })}
       ${kpi({ ic: 'calendar', label: 'AMC turnover', value: cu(S.techAmc, 'lkr', 'sv.ta'), color: 'var(--s4)', sub: `${pct(Analytics.pct(S.techAmc, S.techTotal), 0)} of technician turnover` })}
       ${card('Copier coordinators', bars(S.coordinators.map(c => ({
-        name: c.name, sub: c.role ? (c.role === 'EST' ? 'Estimates' : 'AMC') : '', value: c.actual, target: c.target, color: 'var(--s1)',
+        person: c, name: c.name, sub: c.role ? (c.role === 'EST' ? 'Estimates' : 'AMC') : '', value: c.actual, target: c.target, color: 'var(--s1)',
         valueText: lkr(c.actual), subText: c.pct != null ? pct(c.pct) : 'no target',
         tip: `<b>${esc(c.name)}${c.role ? ' ' + c.role : ''}</b><br>${lkr(c.actual)} of ${lkr(c.target)}`
       }))), { span: 'span-6', sub: 'Bar = invoiced, tick = monthly target' })}
       ${card('Team leaders', bars(S.teamLeaders.map(t => ({
-        name: t.name, value: t.actual, target: t.target, color: 'var(--s7)', valueText: lkr(t.actual), subText: pct(t.pct),
+        person: t, name: t.name, value: t.actual, target: t.target, color: 'var(--s7)', valueText: lkr(t.actual), subText: pct(t.pct),
         tip: `<b>${esc(t.name)}</b><br>${lkr(t.actual)} of ${lkr(t.target)}`
       }))), { span: 'span-6', sub: 'Bar = invoiced, tick = monthly target' })}
       ${card('Top technicians', `<div class="lb">${S.techs.slice(0, 8).map((t, i) => lbRow(t, i, {
@@ -314,14 +314,14 @@ const Views = (() => {
       ${kpi({ ic: 'calendar', label: 'AMC pending', value: cu(Pp.amcTotal, 'lkr', 'p.amc'), color: 'var(--s1)', sub: `${Pp.amc.length} coordinators` })}
       ${kpi({ ic: 'pipeline', label: 'Estimates pending', value: cu(Pp.estTotal, 'lkr', 'p.est'), color: 'var(--s7)', sub: `${Pp.est.length} coordinators` })}
       ${kpi({ ic: 'call', label: 'Follow-up calls', value: cu(Fu.pct, 'pct', 'fu.pct'), color: 'var(--s4)', sub: `${int(Fu.achieved)} of ${int(Fu.target)} · ${Fu.onPace} on pace`, meterHtml: meter(Fu.pct, { pace: P.elapsedPct }) })}
-      ${card("Today's invoicing", bars(Pp.dailyCopier.map(d => ({ name: d.name, sub: d.role === 'EST' ? 'Estimates' : d.role === 'AMC' ? 'AMC' : '', value: d.value, color: 'var(--s3)', valueText: lkr(d.value) }))), { span: 'span-4', sub: 'Copier invoices by coordinator' })}
-      ${card('AMC pending', bars(Pp.amc.map(d => ({ name: d.name, value: d.value, color: 'var(--s1)', valueText: lkr(d.value), subText: pct(Analytics.pct(d.value, Pp.amcTotal), 0) }))), { span: 'span-4', sub: lkr(Pp.amcTotal) + ' total' })}
-      ${card('Estimates pending', bars(Pp.est.map(d => ({ name: d.name, value: d.value, color: 'var(--s7)', valueText: lkr(d.value), subText: pct(Analytics.pct(d.value, Pp.estTotal), 0) }))), { span: 'span-4', sub: lkr(Pp.estTotal) + ' total' })}
+      ${card("Today's invoicing", bars(Pp.dailyCopier.map(d => ({ person: d, name: d.name, sub: d.role === 'EST' ? 'Estimates' : d.role === 'AMC' ? 'AMC' : '', value: d.value, color: 'var(--s3)', valueText: lkr(d.value) }))), { span: 'span-4', sub: 'Copier invoices by coordinator' })}
+      ${card('AMC pending', bars(Pp.amc.map(d => ({ person: d, name: d.name, value: d.value, color: 'var(--s1)', valueText: lkr(d.value), subText: pct(Analytics.pct(d.value, Pp.amcTotal), 0) }))), { span: 'span-4', sub: lkr(Pp.amcTotal) + ' total' })}
+      ${card('Estimates pending', bars(Pp.est.map(d => ({ person: d, name: d.name, value: d.value, color: 'var(--s7)', valueText: lkr(d.value), subText: pct(Analytics.pct(d.value, Pp.estTotal), 0) }))), { span: 'span-4', sub: lkr(Pp.estTotal) + ' total' })}
       ${card('Estimates generated per day', `${columns(genCols, { height: 200 })}
-        <div class="legend inline" style="margin-top:14px">${coordNames.map((n, i) => `<div class="legend-row"><span class="sw" style="--c:${series(i)}"></span><span class="nm">${esc(n)}</span><span class="vl">${Pp.gen[i].mtd}</span></div>`).join('')}</div>`,
+        <div class="legend inline" style="margin-top:14px">${coordNames.map((n, i) => `<div class="legend-row"><span class="sw" style="--c:${series(i)}"></span>${UI.staffPhoto(Pp.gen[i], 24)}<span class="nm">${esc(n)}</span><span class="vl">${Pp.gen[i].mtd}</span></div>`).join('')}</div>`,
         { span: 'span-6', sub: `${Pp.genTotal} this month · ${Pp.genAvg.toFixed(1)} a day` })}
       ${card('Follow-up calls by coordinator', bars(Fu.list.map(r => ({
-        name: r.name, value: r.pct, target: P.elapsedPct, color: 'var(--s4)', valueText: pct(r.pct, 0), subText: `${r.achieved}/${r.target}`,
+        person: r, name: r.name, value: r.pct, target: P.elapsedPct, color: 'var(--s4)', valueText: pct(r.pct, 0), subText: `${r.achieved}/${r.target}`,
         tip: `<b>${esc(r.name)}</b><br>${r.achieved} of ${r.target} calls · ${r.perDay}/day`
       })), { max: Math.max(100, ...Fu.list.map(r => r.pct)), compact: true }), { span: 'span-6', sub: 'Bar = achieved %, tick = month pace' })}
     </div>`;
@@ -359,7 +359,7 @@ const Views = (() => {
       <article class="champ anim" style="--i:${nextI()}">
         <div class="champ-cat">${esc(c.category)}</div>
         <div class="champ-row">
-          ${c.rep ? avatar(c.rep, 54) : c.kind === 'division' ? `<div class="medal">${icon('revenue')}</div>` : `<div class="medal">${icon('medal')}</div>`}
+          ${c.rep ? avatar(c.rep, 54) : c.kind === 'division' ? `<div class="medal">${icon('revenue')}</div>` : UI.staffPhoto(c, 54) || `<div class="medal">${icon('medal')}</div>`}
           <div style="min-width:0"><div class="champ-name">${esc(c.name)}</div><div class="champ-detail">${esc(c.detail)}</div></div>
         </div>
         <div class="champ-value">${esc(c.value)}</div>

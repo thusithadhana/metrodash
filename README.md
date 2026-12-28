@@ -5,7 +5,7 @@ Designed & developed by **Thusitha Dhananjaya**.
 
 It combines two live sources and analyses them on its own:
 
-- **Google Sheets** (14 tabs, public CSV export), refreshed every 60 s.
+- **Google Sheets** (14 tabs, public CSV export), refreshed every 60 s. An optional `Photos` tab (columns `Name`, `Photo`), filled by the MetroDash Staff Photos program, puts staff photos beside names.
 - **Sales Activity Feed** (the sales team's mobile app: visits, calls, attendance, photos), refreshed every 45 s through `server.js`.
 
 ---
