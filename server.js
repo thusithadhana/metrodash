@@ -383,6 +383,10 @@ function serveStatic(req, res, urlPath) {
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
+
+  // Who is signed in (placeholder for a future real login; no session today).
+  if (url.pathname === '/api/me') return sendJson(res, 200, { success: true, user: null });
+
   if (req.method !== 'GET' && req.method !== 'HEAD') return sendJson(res, 405, { success: false, error: 'Only GET is accepted' });
 
   try {
