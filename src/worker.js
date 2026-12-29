@@ -24,6 +24,10 @@ const ROUTES = {
 export default {
   async fetch(request, env) {
     const { pathname } = new URL(request.url);
+
+    // Sign-in placeholder for a future real login (no session today).
+    if (pathname === '/api/me') return new Response(JSON.stringify({ success: true, user: null }), { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
+
     const handler = ROUTES[pathname];
     if (handler) {
       if (request.method !== 'GET' && request.method !== 'HEAD') {
