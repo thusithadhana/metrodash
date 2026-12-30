@@ -5,7 +5,7 @@ Designed & developed by **Thusitha Dhananjaya**.
 
 It combines two live sources and analyses them on its own:
 
-- **Google Sheets** (14 tabs, public CSV export), refreshed every 60 s. An optional `Photos` tab (columns `Name`, `Photo`), filled by the MetroDash Staff Photos program, puts staff photos beside names.
+- **Google Sheets** ("Dashboard App Data", 21 tabs, the same sheet as the smartboard app), refreshed every 60 s. An optional `Photos` tab (columns `Name`, `Photo`), filled by the MetroDash Staff Photos program, puts staff photos beside names.
 - **Sales Activity Feed** (the sales team's mobile app: visits, calls, attendance, photos), refreshed every 45 s through `server.js`.
 
 ---
@@ -43,10 +43,11 @@ Opening `public/index.html` directly still shows the Sheets pages, but the Field
 | 3 | Revenue & Divisions | Division scorecard, pace status, contribution, gap to projection |
 | 4 | Sales Teams | Printer consumables and toner leaderboards |
 | 5 | Copier Service | Coordinators, team leaders, technicians, areas |
-| 6 | Pipeline & Daily | Today's invoicing, AMC and estimate pending, estimates generated per day, follow-up calls |
-| 7 | Debtors & Risk | Over-90-day exposure by department |
-| 8 | Champions | Leaders picked from the live data |
-| 9 | Insights | Findings ranked critical / warning / good / info |
+| 6 | Service Engineers | Map and job list of each engineer's last working day, breakdowns open over a week, service jobs open over a month |
+| 7 | Pipeline & Daily | Last day invoiced, AMC and estimate pending, estimates generated per day, follow-up calls |
+| 8 | Debtors & Risk | Over-90-day exposure by department |
+| 9 | Champions | Leaders picked from the live data |
+| 10 | Insights | Findings ranked critical / warning / good / info |
 
 All figures, rankings, champions and insights are recalculated from the live data on every refresh (`public/assets/js/analytics.js`). Nothing is typed in by hand.
 
@@ -60,11 +61,12 @@ All figures, rankings, champions and insights are recalculated from the live dat
 | `src/worker.js`, `src/sales-*.js` | The same proxy on Cloudflare (key stored as a Cloudflare secret) |
 | `wrangler.jsonc` | Cloudflare Worker deployment config |
 | `public/` | The website: `index.html` and `assets/` |
-| `public/assets/js/sheets-api.js` | Reads the 14 Google Sheets tabs |
+| `public/assets/js/sheets-api.js` | Reads the 21 Google Sheets tabs |
 | `public/assets/js/sales-feed.js` | Polls the sales feed through the server; loads each rep's visit logs this month (only when the rep logged something new, else every 10 min) |
 | `public/assets/js/field-map.js` | The Field Sales visit map: Leaflet + OpenStreetMap, animated pins, visit detail cards, full-size photo viewer |
+| `public/assets/js/engineer-map.js` | The Service Engineers map: one engineer after another, with the jobs closed on their last working day |
 | `public/assets/js/analytics.js` | Pace, forecast, rankings, champions, insights |
-| `public/assets/js/views.js` | The pages (nine slides + About) |
+| `public/assets/js/views.js` | The pages (ten slides + About) |
 | `public/assets/js/viz.js`, `ui.js` | Charts, counters, avatars, tooltips |
 | `public/assets/js/app.js` | Navigation, slideshow, refresh loop, transitions |
 | `public/assets/js/data.js` | The empty data store. It holds no figures: cards say "Waiting for data" until their sheet tab has been read |

@@ -125,7 +125,7 @@ const App = {
 
   sheetSignature() {
     const D = DashboardData;
-    const keys = ['csbmProjectionList', 'csbmDebtorsList', 'copierCoordinatorsList', 'copierTeamLeadersList', 'copierTechniciansList', 'printerConsumablesList', 'tonerSalesList', 'amcPendingList', 'estimatePendingList', 'followUpCallsList', 'dailyCopierInvoicedList', 'dailyAmcInvoicedList', 'dailyEstimateInvoicedList', 'dailyGenerateEstimateList', 'staffPhotos'];
+    const keys = ['csbmProjectionList', 'csbmDebtorsList', 'copierCoordinatorsList', 'copierTeamLeadersList', 'copierTechniciansList', 'printerConsumablesList', 'tonerSalesList', 'amcPendingList', 'estimatePendingList', 'followUpCallsList', 'dailyCopierInvoicedList', 'dailyAmcInvoicedList', 'dailyEstimateInvoicedList', 'dailyGenerateEstimateList', 'staffPhotos', 'departmentInvoicedList', 'technicianVisitsList', 'technicianOldJobsList', 'technicianJobs', 'sheetMonth'];
     return JSON.stringify(keys.map(k => D[k]));
   },
   fieldSignature() {
@@ -333,6 +333,7 @@ const App = {
     }
     if (this.lkObserver) root.querySelectorAll('.lk-card').forEach(c => this.lkObserver.observe(c));
     if (window.FieldMap) FieldMap.mount(root);
+    if (window.EngineerMap) EngineerMap.mount(root, this.state.model && this.state.model.engineers);
     // A visit in Live activity that has a pin: click to fly to it on the map.
     root.querySelectorAll('.feed-item[data-visit]:not([data-bound])').forEach(it => { it.dataset.bound = '1'; it.addEventListener('click', () => { if (FieldMap.focus(it.dataset.visit)) this.hold(60000); }); });
     UI.loadAvatars(root);
@@ -407,19 +408,23 @@ const App = {
       this.el.progress.style.transform = 'scaleX(0)';
     } else if (this.state.playing && !held) {
       this.state.elapsed += dt;
-      const p = Math.min(1, this.state.elapsed / this.state.slideMs);
-      this.el.progress.style.transform = `scaleX(${p})`;
       // kiosk: glide long pages down during the middle of the slide
       const vp = this.el.viewport;
       // Measure the page once per render, not every frame (each read forces a layout).
       if (this.state.scrollRoom == null) this.state.scrollRoom = vp.scrollHeight - vp.clientHeight;
       const room = this.state.scrollRoom;
-      if (room > 40 && innerWidth > 860) {
+      const glides = room > 40 && innerWidth > 860;
+      // Always a calm 40 px a second: a long page stays longer, and moves on only once its end has been shown.
+      const slideMs = glides ? Math.max(this.state.slideMs, (room / 40 * 1000) / 0.6) : this.state.slideMs;
+      const p = Math.min(1, this.state.elapsed / slideMs);
+      this.el.progress.style.transform = `scaleX(${p})`;
+      if (glides) {
         const k = Math.min(1, Math.max(0, (p - 0.2) / 0.6));
-        const eased = k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
-        vp.scrollTop = room * eased;
+        // steady speed, with a gentle start and stop
+        const e = 0.1, c = 2 * e * (1 - e);
+        vp.scrollTop = room * (k < e ? k * k / c : k > 1 - e ? 1 - (1 - k) * (1 - k) / c : (k - e / 2) / (1 - e));
       }
-      if (this.state.elapsed >= this.state.slideMs) this.next();
+      if (p >= 1) this.next();
     } else if (!this.state.playing) {
       this.el.progress.style.transform = 'scaleX(0)';
     }

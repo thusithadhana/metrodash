@@ -59,9 +59,38 @@ const UI = (() => {
   // Staff photo from the sheet's "Photos" tab, matched on the name as the sheet writes it.
   const staffPhotoUrl = person => (DashboardData.staffPhotos || {})[GoogleSheetsAPI.photoKey(person.raw || person.name)] || null;
 
+  // A sales rep's staff photo. The sales app spells some names differently ("Jhon Bruno", "JOHN BRUNO"), so without
+  // an exact name it takes the one person whose photo name has every part of the rep's name. A shorter photo name is
+  // somebody else (SURESH KUMAR is a technician). Two who both fit give no photo. Same rules as the smartboard app.
+  let repCache = new Map(), repCacheFor = null;
+  function alike(a, b) {
+    if (a === b) return true;
+    const short = Math.min(a.length, b.length);
+    if (short < 4) return false;
+    const d = Array.from({ length: a.length + 1 }, (_x, i) => Array.from({ length: b.length + 1 }, (_y, j) => (i === 0 ? j : j === 0 ? i : 0)));
+    for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) {
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+    }
+    return d[a.length][b.length] <= (short >= 7 ? 2 : 1);
+  }
+  function repPhoto(name) {
+    const photos = DashboardData.staffPhotos || {};
+    if (repCacheFor !== photos) { repCacheFor = photos; repCache = new Map(); }
+    const rep = GoogleSheetsAPI.photoKey(name);
+    if (!repCache.has(rep)) {
+      const words = rep.split(' ');
+      const fits = photos[rep] ? [rep] : words.length < 2 ? [] : Object.keys(photos).filter(k => { const parts = k.split(' '); return words.every(w => parts.some(p => alike(w, p))); });
+      repCache.set(rep, fits.length === 1 ? photos[fits[0]] : null);
+    }
+    return repCache.get(rep);
+  }
+  // The uploaded staff photo first, then the one from the sales app.
+  const repFace = (name, avatarUrl) => repPhoto(name) || (avatarUrl && window.SalesFeedAPI ? SalesFeedAPI.avatarSrc(avatarUrl) : null);
+
   function avatar(person, size = 40, extra = '') {
     const [c1, c2] = GRADS[hash(person.id || person.name) % GRADS.length];
-    const src = person.avatarUrl && window.SalesFeedAPI ? SalesFeedAPI.avatarSrc(person.avatarUrl) : staffPhotoUrl(person);
+    const src = 'avatarUrl' in person ? repFace(person.name, person.avatarUrl) : staffPhotoUrl(person);
     return `<span class="av" style="--size:${size}px;--ac1:${c1};--ac2:${c2}">` +
       (src ? `<img data-src="${esc(src)}" alt="" decoding="async" referrerpolicy="no-referrer">` : '') +
       `<span class="ini">${esc(initials(person.name))}</span>${extra}</span>`;
@@ -185,7 +214,7 @@ const UI = (() => {
     return s < 60 ? `${s}s ago` : s < 3600 ? `${Math.floor(s / 60)}m ago` : `${Math.floor(s / 3600)}h ago`;
   };
 
-  return { esc, lkr, pct, int, icon, initials, avatar, staffPhoto, loadAvatars, cu, animateCounts, initTooltips, initSpotlight, colomboTime, ago, secondsAgo };
+  return { esc, lkr, pct, int, icon, initials, avatar, staffPhoto, staffPhotoUrl, repFace, loadAvatars, cu, animateCounts, initTooltips, initSpotlight, colomboTime, ago, secondsAgo };
 })();
 
 if (typeof window !== 'undefined') window.UI = UI;

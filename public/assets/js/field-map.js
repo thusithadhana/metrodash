@@ -35,7 +35,7 @@ const FieldMap = (() => {
 
   // ------------------------------------------------------------ mount
   function mount(root) {
-    const el = root.querySelector('.lk-map-el');
+    const el = root.querySelector('.lk-map-el:not(.em-map-el)');
     if (!el) return;
     if (el === hostEl && map) { update(); return; }   // card kept by App: just refresh
     // Stop any zoom/fly animation first, or Leaflet errors when it ends on a removed map.
@@ -61,7 +61,20 @@ const FieldMap = (() => {
       update();
       return;
     }
-    map = L.map(el, { center: SL_CENTER, zoom: 7, minZoom: 7, maxZoom: 18, maxBounds: [[4.6, 78.4], [11.0, 83.0]], maxBoundsViscosity: 1, zoomControl: true, scrollWheelZoom: true, attributionControl: true });
+    map = base(el);
+    layer = L.layerGroup().addTo(map);
+    dotRenderer = L.canvas({ padding: 0.3, tolerance: 6 });
+    map.on('click', () => hideCard(true));   // tap on empty map closes the details
+    if (window.RouteReplay) replay = RouteReplay.create(map, el.closest('.lk-map'), { mapEl: el, esc, alive: () => !!hostEl && hostEl.isConnected });
+    // The card animates open; let Leaflet measure once it has its size.
+    setTimeout(() => map && map.invalidateSize(), 400);
+    setTimeout(() => map && map.invalidateSize(), 1300);
+    update();
+  }
+
+  // An empty map of Sri Lanka; the field service engineers' map (engineer-map.js) uses it too.
+  function base(el) {
+    const map = L.map(el, { center: SL_CENTER, zoom: 7, minZoom: 7, maxZoom: 18, maxBounds: [[4.6, 78.4], [11.0, 83.0]], maxBoundsViscosity: 1, zoomControl: true, scrollWheelZoom: true, attributionControl: true });
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors'
     }).addTo(map);
@@ -80,14 +93,7 @@ const FieldMap = (() => {
       pane: 'mask', stroke: false, fillColor: '#aad3df', fillOpacity: 1, interactive: false
     }).addTo(map);
     map.fitBounds(SL_BOUNDS);
-    layer = L.layerGroup().addTo(map);
-    dotRenderer = L.canvas({ padding: 0.3, tolerance: 6 });
-    map.on('click', () => hideCard(true));   // tap on empty map closes the details
-    if (window.RouteReplay) replay = RouteReplay.create(map, el.closest('.lk-map'), { mapEl: el, esc, alive: () => !!hostEl && hostEl.isConnected });
-    // The card animates open; let Leaflet measure once it has its size.
-    setTimeout(() => map && map.invalidateSize(), 400);
-    setTimeout(() => map && map.invalidateSize(), 1300);
-    update();
+    return map;
   }
 
   // ------------------------------------------------------------ data -> pins
@@ -211,7 +217,7 @@ const FieldMap = (() => {
         const [c1, c2] = GRADS[hash(v0.repId || v0.repName) % GRADS.length];
         return {
           name: v0.repName || 'Sales person', ini: initials(v0.repName || '?'), c1, c2,
-          avatar: v0.repAvatarUrl && window.SalesFeedAPI ? SalesFeedAPI.avatarSrc(v0.repAvatarUrl) : null,
+          avatar: UI.repFace(v0.repName || '', v0.repAvatarUrl),
           stops: vs.map(v => ({
             id: v.id, lat: v.latitude, lng: v.longitude,
             time: Number.isFinite(at(v)) ? colomboTime(at(v)) : null,
@@ -224,7 +230,7 @@ const FieldMap = (() => {
   // ------------------------------------------------------------ pin look
   function pinIcon(v, isToday, fresh, delay) {
     const [c1, c2] = GRADS[hash(v.repId || v.repName) % GRADS.length];
-    const src = v.repAvatarUrl && window.SalesFeedAPI ? SalesFeedAPI.avatarSrc(v.repAvatarUrl) : null;
+    const src = v.photo !== undefined ? v.photo : UI.repFace(v.repName || '', v.repAvatarUrl);
     const face = `<span class="vp-ini">${esc(initials(v.repName))}</span>` +
       (src ? `<img src="${esc(src)}" alt="" loading="lazy" onload="this.classList.add('ok')" onerror="this.remove()">` : '');
     return L.divIcon({
@@ -408,7 +414,7 @@ const FieldMap = (() => {
     else if (map) update();
   }
 
-  return { mount, update, focus, busy, setReplay };
+  return { mount, update, focus, busy, setReplay, base, pinIcon };
 })();
 
 if (typeof window !== 'undefined') window.FieldMap = FieldMap;

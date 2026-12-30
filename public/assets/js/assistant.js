@@ -64,7 +64,7 @@
     'Who are the most productive people?',
     'Which areas need focus?',
     'Debtors over 90 days',
-    'How much did we invoice today?',
+    'Last day invoiced by department',
     "Top copier technicians"
   ];
 
@@ -193,6 +193,24 @@
     return h + '</div>';
   }
 
+  function ansWorkshop(m) {
+    var w = m.service.workshop;
+    if (!w) return ansTechs(m);
+    return '<h4>IPSS Workshop \u00b7 ' + esc(w.name) + '</h4><div class="mi-kpi"><b>' + lkr(w.actual) + '</b> <span class="mi-faint">' + pc(w.pct) + ' of the ' + lkr(w.target) + ' target</span></div>' +
+      '<div class="mi-faint">The workshop has its own target and is not ranked with the field team leaders.</div>';
+  }
+
+  function ansEngineers(m) {
+    var E = m.engineers;
+    if (!E.ready) return needData();
+    var h = '<h4>Field service engineers</h4><div class="mi-kpi"><b>' + E.newestJobs + '</b> <span class="mi-faint">jobs closed on ' + esc(E.newestDay) + ' by ' + E.newestPeople + ' engineers</span></div>';
+    h += '<div class="mi-faint">' + E.breakdowns.total.toLocaleString() + ' breakdowns open over 1 week \u00b7 ' + E.services.total.toLocaleString() + ' service jobs open over 1 month.</div>';
+    var list = E.breakdowns.list.slice(0, 6), max = list[0] ? list[0].count : 1;
+    if (list.length) h += '<div style="margin-top:8px">Most old breakdowns:</div>';
+    list.forEach(function (r) { h += barRow(r.name + '  \u00b7 ' + r.department, r.count.toLocaleString(), (r.count / max) * 100, 'var(--critical)'); });
+    return h;
+  }
+
   function ansField(m) {
     var F = m.field;
     if (!F || !F.available) return 'The field-sales live feed isn\u2019t connected right now, so I can\u2019t see today\u2019s visits. The CSBM sheet figures are still available \u2014 ask me about revenue, departments or debtors.';
@@ -212,12 +230,17 @@
     var P = m.pipeline;
     var h = '<h4>Invoicing &amp; generation</h4>';
     if (P.dailyReady) {
-      h += '<div class="mi-kpi"><b>' + lkr(P.todayTotal) + '</b> <span class="mi-faint">copier invoiced today</span></div>';
+      h += '<div class="mi-kpi"><b>' + lkr(P.todayTotal) + '</b> <span class="mi-faint">copier invoiced on ' + esc(P.invoiceDay) + '</span></div>';
       h += '<div class="mi-faint">AMC ' + lkr(P.todayAmc) + ' \u00b7 estimates ' + lkr(P.todayEstimate) + '.' + (P.copierRequired ? ' Copier needs ~' + lkr(P.copierRequired) + '/day to hit projection.' : '') + '</div>';
+    }
+    if (P.lastDay && P.lastDay.length) {
+      var top = Math.max.apply(null, P.lastDay.map(function (x) { return x.value; }).concat([1]));
+      h += '<div style="margin-top:8px">Each department\u2019s last invoiced day:</div>';
+      P.lastDay.forEach(function (x) { h += barRow(x.name + '  \u00b7 ' + x.dayText, lkr(x.value), (x.value / top) * 100); });
     }
     if (P.genLatest) {
       var d = P.genPrevious ? P.genLatest.count - P.genPrevious.count : null;
-      h += '<div class="mi-ins ' + (d == null ? 'info' : d >= 0 ? 'good' : 'warning') + '" style="margin-top:8px"><div class="mi-ins-t">Estimates generated: ' + P.genLatest.count + (P.genPrevious ? ' (' + (d >= 0 ? '+' : '') + d + ' vs day before)' : '') + '</div><div class="mi-ins-x">' + P.genTotal + ' this month, ' + (P.genAvg || 0).toFixed(1) + ' a day.</div></div>';
+      h += '<div class="mi-ins ' + (d == null ? 'info' : d >= 0 ? 'good' : 'warning') + '" style="margin-top:8px"><div class="mi-ins-t">Estimates generated: ' + P.genLatest.count + (P.genPrevious ? ' (' + (d >= 0 ? '+' : '') + d + ' vs ' + A().shortDate(P.genPrevious.date) + ')' : '') + '</div><div class="mi-ins-x">' + P.genTotal + ' this month, ' + (P.genAvg || 0).toFixed(1) + ' a day.</div></div>';
     }
     if (!P.dailyReady && !P.genLatest) return needData();
     return h;
@@ -316,6 +339,18 @@
       '<div class="mi-faint" style="margin-top:8px">Tip: tell me your Metropolitan email and I\u2019ll greet you by name.</div>';
   }
 
+  // Polite "no answer" when the question isn't something the dashboard covers.
+  function ansNoAnswer() {
+    return '<h4>I\u2019m not sure about that one \ud83d\ude4f</h4>' +
+      '<div>I can only answer from the live CSBM dashboard, so I don\u2019t have an answer for that. I can help with things like:</div>' +
+      '<div style="margin-top:6px">\u2022 Revenue \u2014 overall or by department<br>' +
+      '\u2022 Debtors and over-90-day exposure<br>' +
+      '\u2022 Technicians, toner or printer sales<br>' +
+      '\u2022 Who\u2019s most productive<br>' +
+      '\u2022 What needs focus vs what\u2019s doing well</div>' +
+      '<div class="mi-faint" style="margin-top:8px">Try rephrasing, or tap a suggestion below.</div>';
+  }
+
   // ---------------------------------------------------------------- router
   function route(text) {
     var q = String(text || '').trim();
@@ -346,9 +381,11 @@
     if (/\btoner\b/.test(ql)) return { html: ansToner(m) };
     if (/\b(printer|consumable)/.test(ql)) return { html: ansPrinter(m) };
     if (/\bfollow[- ]?ups?\b|\bfollow up\b/.test(ql)) return { html: ansFollowUps(m) };
-    if (/\b(technician|tech\b|copier service|service (turnover|team|perform|doing)|amc|workshop)\b/.test(ql)) return { html: ansTechs(m) };
+    if (/\b(workshop|nishantha)\b/.test(ql)) return { html: ansWorkshop(m) };
+    if (/\bengineers?\b|\bbreakdowns?\b(?! by| of)|\bold jobs\b/.test(ql)) return { html: ansEngineers(m) };
+    if (/\b(technicians?|tech\b|copier service|service (turnover|team|perform|doing)|amc)\b/.test(ql)) return { html: ansTechs(m) };
     if (/\b(field|rep\b|reps|visit|sales team|on the road|attendance)\b/.test(ql)) return { html: ansField(m) };
-    if (/\b(install|invoic|today|yesterday|generat|daily)\b/.test(ql)) return { html: ansInvoiceToday(m) };
+    if (/\b(install\w*|invoic\w*|today|yesterday|last day|generat\w*|daily)\b/.test(ql)) return { html: ansInvoiceToday(m) };
     if (/\b(pending|pipeline|waiting)\b/.test(ql)) return { html: ansPipeline(m) };
     if (/\b(by department|per department|by division|breakdown|each department|all department)\b/.test(ql)) return { html: ansDivisions(m) };
     if (/\b(best|top|worst|strongest|weakest|biggest|highest|lowest)\s+(department|division|area)/.test(ql)) return { html: ansDivisions(m) };

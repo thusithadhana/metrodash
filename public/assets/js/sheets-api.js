@@ -4,32 +4,42 @@
  */
 
 const GoogleSheetsAPI = {
-  spreadsheetUrl: "https://docs.google.com/spreadsheets/d/1zsZWpR_7K3-IseWDD1x3BRiF8R4Nwv3oD5fnHVN8JWM/edit?gid=1091775348#gid=1091775348",
+  // "Dashboard App Data": filled every working morning by the Main sheet's script.
+  // The smartboard app reads the same tabs, and the tabs keep their IDs.
+  SHEET_ID: "1P4JbLRkAN6RAuefF-1v2fIQlMTn9HVgEbq_8PWdBQu4",
 
   GIDS: {
-    AMC_PENDING: "1091775348",
-    FOLLOW_UP_CALLS: "1761910131",
-    ESTIMATE_PENDING: "1542869218",
-    COPIER_COORDINATORS: "2069222420",
-    COPIER_TEAM_LEADERS: "928585394",
-    PRINTER_CONSUMABLES: "2055931031",
-    TONER_SALES: "366246877",
-    CSBM_PROJECTION: "1936999907",
-    CSBM_DEBTORS: "826965271",
-    COPIER_TECHNICIANS: "0",
-    DAILY_COPIER_INVOICED: "385963385",
-    DAILY_AMC_INVOICED: "1103409338",
-    DAILY_ESTIMATE_INVOICED: "1252741704",
-    DAILY_GENERATE_ESTIMATE_COPIER: "1559892037"
+    AMC_PENDING: "1686118287",
+    FOLLOW_UP_CALLS: "586284773",
+    ESTIMATE_PENDING: "1117854946",
+    COPIER_COORDINATORS: "1958251979",
+    COPIER_TEAM_LEADERS: "868298126",
+    PRINTER_CONSUMABLES: "2000978731",
+    TONER_SALES: "101349919",
+    CSBM_PROJECTION: "1116353649",
+    CSBM_DEBTORS: "618262882",
+    COPIER_TECHNICIANS: "999745263",
+    DAILY_COPIER_INVOICED: "1629372102",
+    DAILY_AMC_INVOICED: "731872940",
+    DAILY_ESTIMATE_INVOICED: "326684079",
+    DAILY_GENERATE_ESTIMATE_COPIER: "1855640165",
+    DAILY_DEPARTMENT_INVOICED: "141353090",
+    TECHNICIAN_OLD_JOBS: "1195175868",
+    TECHNICIAN_VISITS: "1849626532",
+    TECHNICIAN_JOBS_IPSS: "460232255",
+    TECHNICIAN_JOBS_AIOS: "373512706",
+    TECHNICIAN_JOBS_DCP: "1705955894",
+    TECHNICIAN_JOBS_OSS: "1797266856"
   },
 
-  extractSpreadsheetId(url) {
-    if (!url) return "1zsZWpR_7K3-IseWDD1x3BRiF8R4Nwv3oD5fnHVN8JWM";
-    const match = url.match(/\/d\/([a-zA-Z0-9-_]+)/);
-    if (match && match[1]) return match[1];
-    if (url.indexOf('/') === -1 && url.trim().length > 10) return url.trim();
-    return "1zsZWpR_7K3-IseWDD1x3BRiF8R4Nwv3oD5fnHVN8JWM";
+  MONTHS: ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"],
+  // "9-Dec-2026" -> "2026-12-09"; null when it is not a day.
+  isoDay(label) {
+    const m = String(label || "").trim().match(/^(\d{1,2})[-\s\/]([A-Za-z]{3})[a-z]*[-\s\/](\d{4})$/);
+    const month = m ? this.MONTHS.indexOf(m[2].toLowerCase()) + 1 : 0;
+    return month ? `${m[3]}-${String(month).padStart(2, "0")}-${m[1].padStart(2, "0")}` : null;
   },
+  isIsoDay(s) { return /^\d{4}-\d{2}-\d{2}$/.test(String(s || "").trim()); },
 
   parseCsvLines(csv) {
     const lines = csv.split(/\r?\n/);
@@ -148,7 +158,7 @@ const GoogleSheetsAPI = {
   },
 
   async syncAllSheets(onProgress) {
-    const sheetId = this.extractSpreadsheetId(this.spreadsheetUrl);
+    const sheetId = this.SHEET_ID;
     let successCount = 0;
     const totalGids = Object.keys(this.GIDS).length;
 
@@ -341,6 +351,7 @@ const GoogleSheetsAPI = {
           break;
 
         case "DAILY_COPIER_INVOICED":
+          DashboardData.copierInvoiceDate = this.isIsoDay(dataRows[0][2]) ? dataRows[0][2].trim() : null;
           DashboardData.dailyCopierInvoicedList = dataRows.map(cols => ({
             coordinator: (cols[0] || "").replace(/"/g, "").trim(),
             invoicedValue: this.cleanNumber(cols[1])
@@ -361,14 +372,60 @@ const GoogleSheetsAPI = {
           })).filter(it => !this.isTotalOrEmpty(it.coordinator));
           break;
 
+        case "DAILY_DEPARTMENT_INVOICED":
+          // Value on the newest invoice day, then the department's own last invoice day and its value:
+          // a department that invoiced nothing on the newest day still shows its own last day.
+          DashboardData.departmentInvoicedList = dataRows.map(cols => {
+            const own = this.isIsoDay(cols[5]);
+            return {
+              department: (cols[0] || "").trim(),
+              value: this.cleanNumber(own ? cols[6] : cols[1]),
+              day: own ? cols[5].trim() : this.isIsoDay(cols[2]) ? cols[2].trim() : null
+            };
+          }).filter(it => !this.isTotalOrEmpty(it.department));
+          break;
+
+        case "TECHNICIAN_JOBS_IPSS":
+        case "TECHNICIAN_JOBS_AIOS":
+        case "TECHNICIAN_JOBS_DCP":
+        case "TECHNICIAN_JOBS_OSS":
+          DashboardData.technicianJobs = {
+            ...DashboardData.technicianJobs,
+            [key]: dataRows.map(cols => ({ technician: (cols[0] || "").trim(), department: (cols[1] || "").trim(), receivedLast30Days: this.cleanNumber(cols[7]) }))
+              .filter(it => !this.isTotalOrEmpty(it.technician))
+          };
+          break;
+
+        case "TECHNICIAN_OLD_JOBS":
+          DashboardData.technicianOldJobsList = dataRows.map(cols => ({
+            technician: (cols[0] || "").trim(), department: (cols[1] || "").trim(),
+            breakdowns: this.cleanNumber(cols[2]), breakdowns8To30: this.cleanNumber(cols[3]), breakdowns31To90: this.cleanNumber(cols[4]), breakdownsOver90: this.cleanNumber(cols[5]), oldestBreakdownDays: this.cleanNumber(cols[6]),
+            services: this.cleanNumber(cols[7]), services31To90: this.cleanNumber(cols[8]), servicesOver90: this.cleanNumber(cols[9]), oldestServiceDays: this.cleanNumber(cols[10]),
+            lastJobReceived: this.isIsoDay(cols[11]) ? cols[11].trim() : null
+          })).filter(it => !this.isTotalOrEmpty(it.technician));
+          break;
+
+        case "TECHNICIAN_VISITS":
+          DashboardData.technicianVisitsList = dataRows.map(cols => {
+            const lat = parseFloat(cols[5]), lng = parseFloat(cols[6]);
+            const inSriLanka = lat >= 5.5 && lat <= 10.2 && lng >= 79 && lng <= 82.3;
+            return {
+              technician: (cols[0] || "").trim(), department: (cols[1] || "").trim(), day: (cols[2] || "").trim(), jobType: (cols[3] || "").trim(), model: (cols[4] || "").trim(),
+              latitude: inSriLanka ? lat : null, longitude: inSriLanka ? lng : null, callDate: (cols[7] || "").trim(), id: (cols[8] || "").trim()
+            };
+          }).filter(it => !this.isTotalOrEmpty(it.technician) && this.isIsoDay(it.day));
+          break;
+
         case "DAILY_GENERATE_ESTIMATE_COPIER": {
-          // Header: COORDINATOR, <date>, <date>, ..., <blank total column>
-          // Every named column after the first is a day; the unnamed trailing
-          // column (and any "Total" column) is the sheet's own row total.
-          const dayColumns = (rows[0] || [])
+          // Header: COORDINATOR, one column for each day of the month, then the total and the area.
+          // Days after the last one with an estimate are left out: they have not been reported yet.
+          let dayColumns = (rows[0] || [])
             .map((header, index) => ({ label: String(header).replace(/"/g, "").trim(), index }))
-            .filter(col => col.index > 0 && col.label && !/total/i.test(col.label));
+            .filter(col => col.index > 0 && this.isoDay(col.label));
           if (!dayColumns.length) break;
+          DashboardData.sheetMonth = this.isoDay(dayColumns[0].label).slice(0, 7);
+          const reported = dayColumns.filter(col => dataRows.some(cols => this.cleanNumber(cols[col.index]) > 0));
+          dayColumns = dayColumns.slice(0, reported.length ? dayColumns.indexOf(reported[reported.length - 1]) + 1 : 1);
 
           DashboardData.dailyGenerateEstimateDates = dayColumns.map(col => col.label);
           DashboardData.dailyGenerateEstimateList = dataRows.map(cols => {
