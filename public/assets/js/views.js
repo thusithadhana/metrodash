@@ -330,7 +330,7 @@ const Views = (() => {
           <h3 class="lk-title">Field service engineers</h3>
           <div class="lk-stats em-stats">${stats.map(([k, t, c], i) => `<div class="lk-stat" style="--k:${i};--c:${c}"><b data-em-stat="${k}">–</b><span>${t}</span></div>`).join('')}</div>
           <div class="em-card" data-em-card></div>
-          <p class="em-note">The reports have no clock times, so jobs are listed by call date. Places are the machines' recorded locations.</p>
+          <p class="em-note">The reports have no visit times: the order of places is the shortest way, and the distance is an estimate between the machines' recorded locations.</p>
         </div>
         <div class="lk-frame"><div class="lk-map">
           <div class="lk-map-el em-map-el" aria-label="Map of Sri Lanka with the engineers' closed jobs"></div>

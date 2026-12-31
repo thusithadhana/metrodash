@@ -17,6 +17,9 @@
  *   const rr = RouteReplay.create(map, containerEl, { mapEl, onState, onFocus, alive, esc });
  *   rr.play(routes)   routes = [{ name, ini, c1, c2, avatar, stops: [{ id, lat, lng, time, customer, purpose }] }]
  *   rr.stop()         clears everything;  rr.playing  true while it runs
+ *   rr.trip(route)    one person without clock times (field service engineers): jobs at one
+ *                     place become one stop, the places are joined in the shortest order, and a
+ *                     small card on the map adds up the estimated distance.
  */
 const RouteReplay = (() => {
   const CANCEL = { cancelled: true };
@@ -41,6 +44,39 @@ const RouteReplay = (() => {
   const dur = m => { m = Math.max(0, Math.round(m)); const h = Math.floor(m / 60); return h ? `${h}h ${String(m % 60).padStart(2, '0')}m` : `${m}m`; };
   const km = v => v < 10 ? v.toFixed(1) : String(Math.round(v));
 
+  // Jobs at the same place become one stop; the places come back in the shortest order.
+  function places(stops) {
+    const by = new Map();
+    stops.forEach(s => { const k = s.lat + ',' + s.lng; if (by.has(k)) by.get(k).push(s); else by.set(k, [s]); });
+    const list = [...by.values()].map(g => g.length === 1 ? g[0] : { id: g[0].id, lat: g[0].lat, lng: g[0].lng,
+      customer: g.length + ' jobs at this place', purpose: [...new Set(g.map(s => s.customer))].slice(0, 2).join(', ') });
+    return shortest(list);
+  }
+  // Shortest way through all places, from any end: nearest next place from every start, then crossings undone.
+  function shortest(list) {
+    const n = list.length;
+    if (n < 3) return list;
+    const D = list.map(a => list.map(b => hav([a.lat, a.lng], [b.lat, b.lng])));
+    const len = o => o.reduce((t, x, i) => i ? t + D[o[i - 1]][x] : 0, 0);
+    let best = null, bestLen = Infinity;
+    for (let s = 0; s < n; s++) {
+      const o = [s], left = new Set(list.map((_x, i) => i).filter(i => i !== s));
+      while (left.size) { const c = o[o.length - 1]; let m = -1; left.forEach(i => { if (m < 0 || D[c][i] < D[c][m]) m = i; }); o.push(m); left.delete(m); }
+      for (let again = true; again;) {
+        again = false;
+        for (let i = 0; i < n - 1; i++) for (let j = i + 1; j < n; j++) {
+          const was = (i ? D[o[i - 1]][o[i]] : 0) + (j < n - 1 ? D[o[j]][o[j + 1]] : 0);
+          const now = (i ? D[o[i - 1]][o[j]] : 0) + (j < n - 1 ? D[o[i]][o[j + 1]] : 0);
+          if (now < was - 1) { o.splice(i, j - i + 1, ...o.slice(i, j + 1).reverse()); again = true; }
+        }
+      }
+      const l = len(o);
+      if (l < bestLen - 1) { best = o; bestLen = l; }
+    }
+    return best.map(i => list[i]);
+  }
+
+  const straight = (a, b) => ({ coords: [a, b], km: hav(a, b) * 1.3 / 1000, road: false });
   function fetchLeg(a, b) {
     const key = a.join(',') + ';' + b.join(',');
     if (legCache[key]) return legCache[key];
@@ -63,7 +99,7 @@ const RouteReplay = (() => {
         clearTimeout(timer);
         console.info('Route replay: no road route (' + (e && e.message) + '), using a straight line');
         delete legCache[key];      // try the road again next time
-        return { coords: [a, b], km: direct * 1.3 / 1000, road: false };
+        return straight(a, b);
       });
     return (legCache[key] = p);
   }
@@ -91,6 +127,9 @@ const RouteReplay = (() => {
     container.appendChild(side);
     const hud = document.createElement('div');   // trip card, lives inside the panel
     hud.className = 'rt-hud';
+    const chip = document.createElement('div');  // trip(): the small card on the map
+    chip.className = 'rt-chip';
+    container.appendChild(chip);
     L.DomEvent.disableClickPropagation(side);
     L.DomEvent.disableScrollPropagation(side);
 
@@ -136,12 +175,12 @@ const RouteReplay = (() => {
                                 duration: RT.skip ? 0.3 : 0.8, easeLinearity: 0.2 });
     }).then(() => check(tok));
     const avatar = (r, cls) => `<div class="rt-av ${cls || ''}" style="--c1:${r.c1};--c2:${r.c2}"><span>${esc(r.ini)}</span>` +
-      (r.avatar ? `<img src="${esc(r.avatar)}" alt="" onload="this.classList.add('ok')" onerror="this.remove()">` : '') + '</div>';
+      (r.avatar ? `<img referrerpolicy="no-referrer" src="${esc(r.avatar)}" alt="" onload="this.classList.add('ok')" onerror="this.remove()">` : '') + '</div>';
 
     // -------------------------------------------------------------- map pieces
     function mover(r, at) {
       const html = `<div class="mv" style="--c1:${r.c1};--c2:${r.c2}"><span class="mv-halo"></span><span class="mv-dir"><i></i></span>` +
-        `<span class="mv-face">${esc(r.ini)}${r.avatar ? `<img src="${esc(r.avatar)}" alt="" onload="this.classList.add('ok')" onerror="this.remove()">` : ''}</span></div>`;
+        `<span class="mv-face">${esc(r.ini)}${r.avatar ? `<img referrerpolicy="no-referrer" src="${esc(r.avatar)}" alt="" onload="this.classList.add('ok')" onerror="this.remove()">` : ''}</span></div>`;
       const m = L.marker(at, { pane: 'rtMover', interactive: false, keyboard: false,
         icon: L.divIcon({ className: 'mv-wrap', iconSize: [46, 46], iconAnchor: [23, 23], html }) }).addTo(RT.g);
       m._deg = 0;
@@ -153,13 +192,13 @@ const RouteReplay = (() => {
       };
       return m;
     }
-    function addStop(r, s, i, n) {
+    function addStop(r, s, i, n, plain) {
       if (current) current.classList.remove('cur');
-      const start = i === 0;
+      const start = i === 0 && !plain;
       const html = `<div class="st${start ? ' start' : ''} cur" style="--c1:${r.c1}">` +
         `<span class="st-ring"></span><span class="st-dot">${start ? FLAG : i + 1}</span>` +
-        `<span class="st-t">${start ? 'START ' : ''}${esc(s.time || '')}</span>` +
-        `<div class="st-call"><em>${start ? 'DAY STARTED' : 'ARRIVED'}${s.time ? ' ' + esc(s.time) : ''}${start ? '' : ` · STOP ${i + 1} OF ${n}`}</em>` +
+        (plain ? '' : `<span class="st-t">${start ? 'START ' : ''}${esc(s.time || '')}</span>`) +
+        `<div class="st-call"><em>${plain ? `PLACE ${i + 1} OF ${n}` : `${start ? 'DAY STARTED' : 'ARRIVED'}${s.time ? ' ' + esc(s.time) : ''}${start ? '' : ` · STOP ${i + 1} OF ${n}`}`}</em>` +
         `<b>${esc(s.customer)}</b>${s.purpose ? `<span>${esc(s.purpose)}</span>` : ''}</div></div>`;
       const m = L.marker([s.lat, s.lng], { pane: 'rtStops', interactive: false, keyboard: false, zIndexOffset: 100 + i,
         icon: L.divIcon({ className: 'st-wrap', iconSize: [30, 30], iconAnchor: [15, 15], html }) }).addTo(RT.g);
@@ -385,11 +424,76 @@ const RouteReplay = (() => {
       });
     }
 
+    function credit() {
+      if (attributed || !map.attributionControl) return;
+      map.attributionControl.addAttribution('Routes &copy; <a href="https://project-osrm.org" target="_blank" rel="noopener">OSRM</a>'); attributed = true;
+    }
+
+    // One person's places without clock times. The reports do not say which place came first,
+    // so the shortest way through them is drawn and its road distance shown as an estimate.
+    async function trip(r) {
+      const tok = ++RT.run;
+      if (!r || !r.stops || !r.stops.length) return finish(true);
+      const stops = places(r.stops), n = stops.length, pts = stops.map(s => [s.lat, s.lng]);
+      group.clearLayers(); current = null; RT.skip = false;
+      RT.g = L.layerGroup().addTo(group);
+      container.classList.remove('rt-routes-shown');
+      container.classList.add('rt-replaying');
+      RT.playing = true; onState(true);
+      chip.style.setProperty('--c1', r.c1); chip.style.setProperty('--c2', r.c2);
+      chip.innerHTML = `${avatar(r)}<div class="ch-mid"><div class="rt-k"></div><div class="ch-km"></div><small></small><div class="rt-bar">${'<i><span></span></i>'.repeat(n - 1)}</div></div>`;
+      const q = s => chip.querySelector(s), bars = chip.querySelectorAll('.rt-bar span');
+      const at = i => { q('.rt-k').textContent = n > 1 ? `PLACE ${i} OF ${n}` : 'LAST WORKING DAY'; };
+      const dist = v => { q('.ch-km').innerHTML = `≈ ${km(v)}<small>km</small>`; };
+      at(1);
+      if (n > 1) { credit(); dist(0); q('.ch-mid > small').textContent = 'estimated distance'; }
+      else { q('.ch-km').textContent = '1 place'; q('.ch-mid > small').textContent = 'no distance to show'; }
+      chip.classList.add('on');
+      try {
+        if (n === 1) {
+          await frame(L.latLngBounds(pts), tok, 13);
+          addStop(r, stops[0], 0, 1, true);
+          await wait(3000, tok);
+          return;
+        }
+        // one after another; once the road service fails, the rest of this trip does not wait for it
+        const legs = [];
+        let chain = Promise.resolve(null);
+        for (let i = 0; i < n - 1; i++) legs[i] = chain = chain.then(was => was && !was.road ? straight(pts[i], pts[i + 1]) : fetchLeg(pts[i], pts[i + 1]));
+        const first = await legs[0]; check(tok);
+        await frame(L.latLngBounds(first.coords), tok, 14);
+        const man = mover(r, pts[0]);
+        addStop(r, stops[0], 0, n, true);
+        await wait(700, tok);
+        let tot = 0;
+        for (let i = 0; i < n - 1; i++) {
+          const leg = await legs[i]; check(tok);
+          if (i > 0) await frame(L.latLngBounds(leg.coords), tok, 14);
+          await drive(leg, r, man, Math.max(1500, Math.min(3500, 1300 + leg.km * 80)), tok, k => {
+            dist(tot + leg.km * k); if (bars[i]) bars[i].style.width = (k * 100).toFixed(1) + '%';
+          }, RT.g);
+          tot += leg.km; dist(tot);
+          addStop(r, stops[i + 1], i + 1, n, true); at(i + 2);
+          await wait(700, tok);
+        }
+        if (current) current.classList.remove('cur');
+        RT.g.removeLayer(man);
+        q('.rt-k').textContent = `${n} PLACES VISITED`;
+        await frame(L.latLngBounds(pts).pad(0.15), tok, 14);
+        await wait(3500, tok);
+      } catch (e) {
+        if (e !== CANCEL) console.warn('Trip stopped:', e);
+      } finally {
+        if (tok === RT.run) finish(false);
+      }
+    }
+
     async function play(routes) {
       const tok = ++RT.run;
       routes = (routes || []).filter(r => r && r.stops && r.stops.length);
       if (!routes.length) return;
-      if (!attributed && map.attributionControl) { map.attributionControl.addAttribution('Routes &copy; <a href="https://project-osrm.org" target="_blank" rel="noopener">OSRM</a>'); attributed = true; }
+      credit();
+      chip.classList.remove('on');
       group.clearLayers();
       side.classList.remove('final');
       container.classList.remove('rt-routes-shown');
@@ -422,17 +526,17 @@ const RouteReplay = (() => {
       container.classList.remove('rt-replaying');
       // while the routes stay up, the ordinary visit pins stay soft behind them
       container.classList.toggle('rt-routes-shown', !clear);
-      if (clear) { group.clearLayers(); side.classList.remove('on', 'final'); dock(false); }
+      if (clear) { group.clearLayers(); side.classList.remove('on', 'final'); chip.classList.remove('on'); dock(false); }
       if (current) current.classList.remove('cur');
       onFocus('');
       if (RT.playing) { RT.playing = false; onState(false); }
     }
     function stop() { RT.run++; finish(true); }
 
-    return { play, stop, get playing() { return RT.playing; } };
+    return { play, trip, stop, get playing() { return RT.playing; } };
   }
 
-  return { create };
+  return { create, places };
 })();
 
 if (typeof window !== 'undefined') window.RouteReplay = RouteReplay;

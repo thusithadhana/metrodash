@@ -309,7 +309,7 @@ const App = {
 
   // Someone is reading the screen: pointing at it, or a pin card / photo is open.
   isReading() {
-    return Date.now() < (this.state.readUntil || 0) || !!(window.FieldMap && FieldMap.busy());
+    return Date.now() < (this.state.readUntil || 0) || !!(window.FieldMap && FieldMap.busy()) || !!(window.EngineerMap && EngineerMap.busy());
   },
   // Data that arrives while someone is reading waits, then shows when they stop.
   queueRefresh(toastText) {

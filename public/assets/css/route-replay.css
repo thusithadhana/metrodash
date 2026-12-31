@@ -132,6 +132,20 @@
 @keyframes rtSdIn { from { opacity: 0; transform: translateX(18px); } }
 @keyframes rtSdPop { 0% { transform: scale(.6); } 100% { transform: none; } }
 
+/* one engineer's trip: a small card at the foot of the map */
+.rt-chip { position: absolute; left: 14px; bottom: 26px; z-index: 600; display: flex; align-items: center; gap: 12px; padding: 11px 16px 11px 12px; border-radius: 16px;
+  --rt-bg: #ffffff; --rt-soft: rgba(15,30,60,.09); background: var(--rt-bg); color: #0f1a2b; box-shadow: 0 12px 28px -10px rgba(10,20,40,.55);
+  opacity: 0; transform: translateY(14px); pointer-events: none; transition: opacity .4s ease, transform .5s cubic-bezier(.2,.9,.3,1); }
+.rt-chip.on { opacity: 1; transform: none; }
+.rt-chip .rt-av { width: 46px; height: 46px; font-size: 15px; }
+.rt-chip .rt-k { font-size: 10px; }
+.ch-mid { min-width: 122px; }
+.ch-km { font-size: 24px; line-height: 1.15; font-weight: 900; font-variant-numeric: tabular-nums; }
+.ch-km small { margin-left: 3px; font-size: 13px; font-weight: 800; }
+.ch-mid > small { display: block; font-size: 11px; font-weight: 700; color: #64748b; }
+[data-theme="dark"] .rt-chip, body.dark .rt-chip { --rt-bg: #111b2d; --rt-soft: rgba(255,255,255,.12); color: #e2e8f0; }
+[data-theme="dark"] .ch-mid > small, body.dark .ch-mid > small { color: #94a3b8; }
+
 /* narrow screen: the panel below the map scrolls as one */
 .rt-side.stack { overflow-y: auto; scrollbar-width: none; }
 .rt-side.stack .sd-list { flex: none; overflow: visible; }

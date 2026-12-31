@@ -414,7 +414,8 @@ const FieldMap = (() => {
     else if (map) update();
   }
 
-  return { mount, update, focus, busy, setReplay, base, pinIcon };
+  const colours = who => GRADS[hash(who) % GRADS.length];
+  return { mount, update, focus, busy, setReplay, base, pinIcon, colours };
 })();
 
 if (typeof window !== 'undefined') window.FieldMap = FieldMap;

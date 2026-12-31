@@ -2,7 +2,8 @@
  * METROPOLITAN MANAGEMENT INTELLIGENCE - field service engineers map
  *
  * Shows one engineer after another: the jobs closed on that engineer's own last
- * working day, listed beside the map and pinned where the machines are. A long
+ * working day, listed beside the map and pinned where the machines are; their photo
+ * then drives from place to place (RouteReplay.trip) with the estimated distance. A long
  * job list glides slowly to its end before the next engineer comes. Clicking a
  * pin shows its engineer for a minute. The card is kept by App across data
  * refreshes, like the field sales map, so this file fills in its numbers.
@@ -15,6 +16,7 @@ const EngineerMap = (() => {
   let host = null, map = null, layer = null, dots = null, data = null, sig = '';
   let at = 0;                 // kept while other pages are on, so each round shows new people
   let timer = null, frame = 0;
+  let replay = null, tripT = null, turns = 0;
 
   const alive = () => !!host && host.isConnected;
   const card = () => host.closest('.lk-card');
@@ -30,6 +32,7 @@ const EngineerMap = (() => {
       map = null; host = el; sig = '';
       if (window.L) {
         map = FieldMap.base(el);
+        replay = window.RouteReplay ? RouteReplay.create(map, el.closest('.lk-map'), { mapEl: el, esc, alive }) : null;
         layer = L.layerGroup().addTo(map);
         dots = L.canvas({ padding: 0.3, tolerance: 6 });
         [400, 1300].forEach(ms => setTimeout(() => { if (map && alive()) map.invalidateSize(); }, ms));
@@ -39,7 +42,16 @@ const EngineerMap = (() => {
     if (now !== sig) { sig = now; show(TOUR_MS); }
   }
 
-  function stop() { clearTimeout(timer); cancelAnimationFrame(frame); }
+  function stop() { clearTimeout(timer); clearTimeout(tripT); cancelAnimationFrame(frame); if (replay) replay.stop(); }
+
+  // the slideshow waits for the engineer on the road
+  const busy = () => alive() && !!replay && replay.playing;
+
+  function route(g) {
+    const [c1, c2] = FieldMap.colours(g.raw);
+    return { name: g.name, ini: UI.initials(g.name), c1, c2, avatar: staffPhotoUrl(g),
+      stops: g.jobs.filter(j => j.latitude != null).map(j => ({ id: j.id, lat: j.latitude, lng: j.longitude, customer: j.jobType || 'Job', purpose: j.model })) };
+  }
 
   function show(stayMs) {
     stop();
@@ -72,7 +84,14 @@ const EngineerMap = (() => {
       };
       frame = requestAnimationFrame(step);
     }
-    if (list.length > 1) timer = setTimeout(() => { at = (at + 1) % list.length; show(TOUR_MS); }, wait);
+    const turn = ++turns;
+    const go = replay && g.onMap ? new Promise(ok => { tripT = setTimeout(() => replay.trip(route(g)).then(ok), 1500); }) : null;
+    if (list.length > 1) timer = setTimeout(async () => {
+      if (go) await go;
+      if (turn !== turns) return;
+      at = (at + 1) % list.length;   // now, as the slideshow may move on before the next one shows
+      timer = setTimeout(() => show(TOUR_MS), 700);
+    }, wait);
   }
 
   function drawPins(g) {
@@ -99,7 +118,7 @@ const EngineerMap = (() => {
     if (mine.length) map.flyToBounds(L.latLngBounds(mine).pad(0.35), { maxZoom: 12, duration: 1.2 });
   }
 
-  return { mount };
+  return { mount, busy };
 })();
 
 if (typeof window !== 'undefined') window.EngineerMap = EngineerMap;
