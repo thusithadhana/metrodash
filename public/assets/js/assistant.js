@@ -550,6 +550,7 @@
   function send(text) {
     var q = String(text || '').trim();
     if (!q) return;
+    el.root.classList.add('mi-conversing');
     addMsg('me', esc(q));
     el.input.value = '';
 
@@ -557,9 +558,10 @@
     var t = typing();
     if (fast) { setTimeout(function () { t.remove(); addMsg('bot', fast); }, 240 + Math.random() * 220); return; }
 
-    // engine first; only unmatched questions try the (free) AI layer
+    // full AI agent: send every question to the AI (Gemini); the rule engine is the
+    // fallback, used when the AI is unconfigured or unavailable.
     var r = route(q);
-    if (r.ai && aiState !== 'off') {
+    if (aiState !== 'off') {
       askServer(q).then(function (html) { t.remove(); addMsg('bot', html || r.html); });
     } else {
       setTimeout(function () { t.remove(); addMsg('bot', r.html); }, 240 + Math.random() * 220);
@@ -642,7 +644,7 @@
         '<div class="mi-chips"></div>' +
         '<div class="mi-input"><input type="text" placeholder="Ask about CSBM\u2026" autocomplete="off" aria-label="Ask a question">' +
           '<button class="mi-send" type="button" aria-label="Send"><svg viewBox="0 0 24 24"><path d="M3 20.5 21 12 3 3.5 3 10l12 2-12 2z"/></svg></button></div>' +
-        '<div class="mi-foot">Live figures from the CSBM dashboard \u00b7 answers are generated on your device</div>' +
+        '<div class="mi-foot">Answers are grounded in the live CSBM dashboard data</div>' +
       '</section>';
     document.body.appendChild(root);
 
