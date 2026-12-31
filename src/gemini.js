@@ -38,7 +38,7 @@ export async function onAssistantPost({ request, env }) {
   try { body = await request.json(); } catch (e) { return json(400, { success: false, error: 'Invalid JSON body' }); }
   const question = String((body && body.question) || '').slice(0, 1000).trim();
   if (!question) return json(400, { success: false, error: 'question is required' });
-  const model = env.GEMINI_MODEL || 'gemini-2.0-flash';
+  const model = env.GEMINI_MODEL || 'gemini-3.8-flash';
 
   try {
     const r = await fetch(ENDPOINT + encodeURIComponent(model) + ':generateContent', {
