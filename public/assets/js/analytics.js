@@ -63,7 +63,7 @@ const Analytics = (() => {
   // Nobody without activity for 30 days is listed (same rule as the smartboard app).
   const ACTIVE_DAYS = 30;
   // Not a group line such as "(UNASSIGNED)" or "OTHERS (NOT OSS)".
-  const isTechnician = name => !/^\(|^OTHERS/.test(name) && name !== 'NO TECHNICIAN';
+  const isTechnician = name => !/^\(|^OTHERS|^NO TECHNICIAN/i.test(name);
   function busyTechnicians(D) {
     const rows = Object.values(D.technicianJobs || {}).flat();
     return rows.length ? new Set(rows.filter(r => r.receivedLast30Days > 0 && isTechnician(r.technician)).map(r => r.technician)) : null;
@@ -236,6 +236,16 @@ const Analytics = (() => {
     };
   }
 
+  // Departments are always shown apart, in this order.
+  const DEPT_ORDER = ['IPSS', 'BRANCHES', 'AIOS', 'DCP CON', 'OSS'];
+  function byDepartment(rows) {
+    const g = new Map(), rank = d => { const i = DEPT_ORDER.indexOf(d); return i < 0 ? 99 : i; };
+    rows.forEach(r => { if (!g.has(r.department)) g.set(r.department, []); g.get(r.department).push(r); });
+    return [...g].map(([department, list]) => ({ department, list })).sort((a, b) => rank(a.department) - rank(b.department) || a.department.localeCompare(b.department));
+  }
+  // The engineers' two maps. Branch jobs are done by IPSS technicians.
+  const MAP_GROUPS = [{ id: 'ipss', title: 'IPSSD technicians', departments: ['IPSS', 'BRANCHES'] }, { id: 'aios', title: 'AIOS & DCP technicians', departments: ['AIOS', 'DCP CON'] }];
+
   // Field service engineers: jobs closed on each one's own last working day, and jobs waiting too long.
   function engineers(D) {
     const visits = clean(D.technicianVisitsList);
@@ -248,7 +258,7 @@ const Analytics = (() => {
       const taken = daysBetween(v.callDate, v.day);
       g.jobs.push({ ...v, taken: Number.isFinite(taken) && taken >= 0 ? taken : null });
     });
-    const days = [...groups.values()];
+    const days = [...groups.values()].filter(g => isTechnician(g.raw));
     days.forEach(g => {
       g.jobs.sort((a, b) => a.callDate.localeCompare(b.callDate));
       g.dayText = dayText(g.day);
@@ -268,10 +278,16 @@ const Analytics = (() => {
       const list = old.filter(t => t[count] > 0).map(t => ({
         raw: t.technician, name: titleCase(t.technician), department: t.department, count: t[count], overWeek: t[overWeek], oldest: t[oldest], received: t[received], closed: t[closed]
       })).sort((a, b) => b.count - a.count || b.oldest - a.oldest);
-      return { list, total: sum(list, 'count'), received: sum(old, received), closed: sum(old, closed), people: new Set(list.map(r => r.raw)).size };
+      const departments = byDepartment(old).map(({ department, list: all }) => {
+        const mine = list.filter(r => r.department === department);
+        return { department, list: mine, total: sum(mine, 'count'), received: sum(all, received), closed: sum(all, closed), oldest: Math.max(0, ...mine.map(r => r.oldest)) };
+      }).filter(d => d.total || d.closed);
+      return { list, departments, total: sum(list, 'count'), received: sum(old, received), closed: sum(old, closed), people: new Set(list.map(r => r.raw)).size };
     };
     return {
       ready: visits.length > 0,
+      maps: MAP_GROUPS.map(m => { const mine = days.filter(g => m.departments.includes(g.department)); return { ...m, days: mine, jobs: mine.reduce((a, g) => a + g.jobs.length, 0), onMap: sum(mine, 'onMap'), people: new Set(mine.map(g => g.raw)).size }; }),
+      dayDepartments: byDepartment(days).map(d => ({ ...d, jobs: d.list.reduce((a, g) => a + g.jobs.length, 0) })),
       days, jobs: visits.length, onMap: visits.filter(v => v.latitude != null).length,
       people: new Set(days.map(g => g.raw)).size,
       newestDay: dayText(newest), newestJobs: onNewest.reduce((a, g) => a + g.jobs.length, 0), newestPeople: new Set(onNewest.map(g => g.raw)).size,
@@ -458,7 +474,7 @@ const Analytics = (() => {
     if (E.breakdowns.total > 0) {
       const worst = E.breakdowns.list[0];
       add('warning', 'Field service', 'Breakdowns open for more than a week',
-        `${E.breakdowns.total.toLocaleString('en-US')} breakdowns with ${E.breakdowns.people} active engineers, received in the last 30 days and still open after a week. ${worst.name} has the most: ${worst.count.toLocaleString('en-US')}.`, 'engineers');
+        `${E.breakdowns.total.toLocaleString('en-US')} breakdowns with ${E.breakdowns.people} active engineers, received in the last 30 days and still open after a week. By department: ${E.breakdowns.departments.filter(d => d.total).map(d => `${d.department} ${d.total.toLocaleString('en-US')}`).join(', ')}. ${worst.name} (${worst.department}) has the most: ${worst.count.toLocaleString('en-US')}.`, 'engineers');
     }
 
     const Fl = m.field;

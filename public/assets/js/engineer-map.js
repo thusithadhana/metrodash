@@ -1,7 +1,7 @@
 /**
  * METROPOLITAN MANAGEMENT INTELLIGENCE - field service engineers map
  *
- * Shows one engineer after another: the jobs closed on that engineer's own last
+ * Two maps, IPSS (with the branches) and AIOS with DCP. Each shows one engineer after another: the jobs closed on that engineer's own last
  * working day, listed beside the map and pinned where the machines are; their photo
  * then drives from place to place (RouteReplay.trip) with the estimated distance. A long
  * job list glides slowly to its end before the next engineer comes. Clicking a
@@ -10,26 +10,45 @@
  */
 
 const EngineerMap = (() => {
+  // One map per department group (data-em-group), each with its own tour.
+  const maps = new Map();
+  let resting = false;
+  function mount(root, engineers) {
+    maps.forEach(m => m.check());
+    root.querySelectorAll('.em-map-el').forEach(el => {
+      const id = el.dataset.emGroup;
+      if (!maps.has(id)) maps.set(id, create());
+      maps.get(id).mount(el, engineers && engineers.maps.find(g => g.id === id));
+    });
+  }
+  // rest(true): the trips on show finish and no new one starts, so the slideshow can move on. Says whether one is still going.
+  function rest(on) {
+    if (on && [...maps.values()].some(m => !m.enough())) return true; // a few people on each map first
+    if (on !== resting) { resting = on; if (!on) maps.forEach(m => m.wake()); }
+    return [...maps.values()].some(m => m.busy());
+  }
+
+  function create() {
   const { esc, avatar, loadAvatars, staffPhotoUrl } = UI;
   const TOUR_MS = 10000, READ_MS = 4000, GLIDE = 40; // px a second
+  const ROUND = 3;            // people shown on this map before the slideshow may move on
 
   let host = null, map = null, layer = null, dots = null, data = null, sig = '';
   let at = 0;                 // kept while other pages are on, so each round shows new people
   let timer = null, frame = 0;
-  let replay = null, tripT = null, turns = 0;
+  let replay = null, tripT = null, turns = 0, asleep = false, shown = 0;
 
   const alive = () => !!host && host.isConnected;
   const card = () => host.closest('.lk-card');
   const tour = () => (data ? data.days.filter(g => g.onMap > 0) : []);
 
-  function mount(root, engineers) {
-    const el = root.querySelector('.em-map-el');
-    if (!el) { if (!alive()) stop(); return; }
-    data = engineers || data;
+  function check() { if (!alive()) stop(); }
+  function mount(el, group) {
+    data = group || data;
     if (el !== host) {
       stop();
       if (map) { try { map.stop(); map.off(); map.remove(); } catch (_e) { } }
-      map = null; host = el; sig = '';
+      map = null; host = el; sig = ''; shown = 0;
       if (window.L) {
         map = FieldMap.base(el);
         replay = window.RouteReplay ? RouteReplay.create(map, el.closest('.lk-map'), { mapEl: el, esc, alive }) : null;
@@ -44,8 +63,9 @@ const EngineerMap = (() => {
 
   function stop() { clearTimeout(timer); clearTimeout(tripT); cancelAnimationFrame(frame); if (replay) replay.stop(); }
 
-  // the slideshow waits for the engineer on the road
   const busy = () => alive() && !!replay && replay.playing;
+  const enough = () => !alive() || shown >= Math.min(ROUND, tour().length) || tour().length < 2;
+  function wake() { if (asleep && alive()) show(TOUR_MS); }
 
   function route(g) {
     const [c1, c2] = FieldMap.colours(g.raw);
@@ -54,10 +74,12 @@ const EngineerMap = (() => {
   }
 
   function show(stayMs) {
-    stop();
+    stop(); asleep = false;
     if (!alive() || !data) return;
     const set = (k, v) => { const n = card().querySelector(`[data-em-stat="${k}"]`); if (n) n.textContent = v; };
     set('people', data.people); set('jobs', data.jobs); set('map', data.onMap);
+    const off = data.days.filter(d => !d.onMap).map(d => d.name), no = card().querySelector('[data-em-noplace]');
+    if (no) no.textContent = off.length ? `No map location: ${off.join(', ')}. ` : '';
     const list = tour(), g = list.length ? list[at % list.length] : data.days[0];
     if (!g) return;
     drawPins(g);
@@ -69,7 +91,7 @@ const EngineerMap = (() => {
         <em>${j.taken == null ? '' : j.taken === 0 ? 'same day' : `${j.taken} day${j.taken === 1 ? '' : 's'}`}</em></div>`).join('')}</div>`;
     loadAvatars(box);
     const badge = card().querySelector('[data-em-badge]');
-    if (badge) badge.textContent = `${g.onMap} on the map`;
+    if (badge) badge.textContent = list.length ? `${at % list.length + 1} of ${list.length} technicians` : 'No map locations';
 
     const jobs = box.querySelector('.em-jobs');
     const room = jobs.scrollHeight - jobs.clientHeight;
@@ -85,12 +107,13 @@ const EngineerMap = (() => {
       frame = requestAnimationFrame(step);
     }
     const turn = ++turns;
-    const go = replay && g.onMap ? new Promise(ok => { tripT = setTimeout(() => replay.trip(route(g)).then(ok), 1500); }) : null;
+    const go = replay && g.onMap ? new Promise(ok => { tripT = setTimeout(() => { if (resting) ok(); else replay.trip(route(g)).then(ok); }, 1500); }) : null;
     if (list.length > 1) timer = setTimeout(async () => {
       if (go) await go;
       if (turn !== turns) return;
+      shown++;
       at = (at + 1) % list.length;   // now, as the slideshow may move on before the next one shows
-      timer = setTimeout(() => show(TOUR_MS), 700);
+      timer = setTimeout(() => { if (resting) asleep = true; else show(TOUR_MS); }, 700);
     }, wait);
   }
 
@@ -118,7 +141,10 @@ const EngineerMap = (() => {
     if (mine.length) map.flyToBounds(L.latLngBounds(mine).pad(0.35), { maxZoom: 12, duration: 1.2 });
   }
 
-  return { mount, busy };
+  return { mount, check, busy, wake, enough };
+  }
+
+  return { mount, rest };
 })();
 
 if (typeof window !== 'undefined') window.EngineerMap = EngineerMap;

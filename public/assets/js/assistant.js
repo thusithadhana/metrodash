@@ -205,6 +205,10 @@
     if (!E.ready) return needData();
     var h = '<h4>Field service engineers</h4><div class="mi-kpi"><b>' + E.newestJobs + '</b> <span class="mi-faint">jobs closed on ' + esc(E.newestDay) + ' by ' + E.newestPeople + ' engineers</span></div>';
     h += '<div class="mi-faint">' + E.breakdowns.total.toLocaleString() + ' breakdowns waiting 8-30 days \u00b7 ' + E.services.total.toLocaleString() + ' service jobs of the last 30 days not closed.</div>';
+    E.breakdowns.departments.forEach(function (d) {
+      var s = E.services.departments.find(function (x) { return x.department === d.department; });
+      h += '<div class="mi-faint">' + esc(d.department) + ': ' + d.total.toLocaleString() + ' breakdowns, ' + (s ? s.total : 0).toLocaleString() + ' service jobs</div>';
+    });
     var list = E.breakdowns.list.slice(0, 6), max = list[0] ? list[0].count : 1;
     if (list.length) h += '<div style="margin-top:8px">Most breakdowns waiting:</div>';
     list.forEach(function (r) { h += barRow(r.name + '  \u00b7 ' + r.department, r.count.toLocaleString(), (r.count / max) * 100, 'var(--critical)'); });

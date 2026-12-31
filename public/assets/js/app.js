@@ -243,10 +243,10 @@ const App = {
       if (!(refresh && this.patchView(vp, html))) {
         // Layout changed (e.g. the feed just came online): redraw, but move the
         // existing map card into the new page instead of building a new map.
-        const keepMap = refresh ? vp.querySelector('.lk-card') : null;
+        const keepMaps = refresh ? [...vp.querySelectorAll('.lk-card')] : [];
         vp.innerHTML = html;
-        const slot = keepMap && vp.querySelector('.lk-card');
-        if (slot) slot.replaceWith(keepMap);
+        const slots = [...vp.querySelectorAll('.lk-card')];
+        if (slots.length === keepMaps.length) slots.forEach((slot, i) => slot.replaceWith(keepMaps[i]));
         this.stampSources(vp);
       }
       vp.scrollTop = keepScroll;
@@ -309,7 +309,7 @@ const App = {
 
   // Someone is reading the screen: pointing at it, or a pin card / photo is open.
   isReading() {
-    return Date.now() < (this.state.readUntil || 0) || !!(window.FieldMap && FieldMap.busy()) || !!(window.EngineerMap && EngineerMap.busy());
+    return Date.now() < (this.state.readUntil || 0) || !!(window.FieldMap && FieldMap.busy());
   },
   // Data that arrives while someone is reading waits, then shows when they stop.
   queueRefresh(toastText) {
@@ -408,6 +408,7 @@ const App = {
       this.el.progress.style.transform = 'scaleX(0)';
     } else if (this.state.playing && !held) {
       this.state.elapsed += dt;
+      const trips = window.EngineerMap || null;
       // kiosk: glide long pages down during the middle of the slide
       const vp = this.el.viewport;
       // Measure the page once per render, not every frame (each read forces a layout).
@@ -416,7 +417,14 @@ const App = {
       const glides = room > 40 && innerWidth > 860;
       // Always a calm 40 px a second: a long page stays longer, and moves on only once its end has been shown.
       const slideMs = glides ? Math.max(this.state.slideMs, (room / 40 * 1000) / 0.6) : this.state.slideMs;
-      const p = Math.min(1, this.state.elapsed / slideMs);
+      let p = Math.min(1, this.state.elapsed / slideMs);
+      // Engineers' maps: their trips finish before the page scrolls on (or ends); no new one starts meanwhile.
+      const mark = glides ? 0.2 : 1;
+      if (p < mark) this.state.tripsSeen = false;
+      else if (trips && !this.state.tripsSeen) {
+        if (trips.rest(true)) { p = mark; this.state.elapsed = mark * slideMs; }
+        else { this.state.tripsSeen = true; trips.rest(false); }
+      }
       this.el.progress.style.transform = `scaleX(${p})`;
       if (glides) {
         const k = Math.min(1, Math.max(0, (p - 0.2) / 0.6));
@@ -424,7 +432,7 @@ const App = {
         const e = 0.1, c = 2 * e * (1 - e);
         vp.scrollTop = room * (k < e ? k * k / c : k > 1 - e ? 1 - (1 - k) * (1 - k) / c : (k - e / 2) / (1 - e));
       }
-      if (p >= 1) this.next();
+      if (p >= 1 && (!trips || this.state.tripsSeen)) this.next();
     } else if (!this.state.playing) {
       this.el.progress.style.transform = 'scaleX(0)';
     }

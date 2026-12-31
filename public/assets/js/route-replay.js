@@ -461,26 +461,28 @@ const RouteReplay = (() => {
         let chain = Promise.resolve(null);
         for (let i = 0; i < n - 1; i++) legs[i] = chain = chain.then(was => was && !was.road ? straight(pts[i], pts[i + 1]) : fetchLeg(pts[i], pts[i + 1]));
         const first = await legs[0]; check(tok);
-        await frame(L.latLngBounds(first.coords), tok, 14);
+        // Many places: one view of them all and shorter drives, so a long day does not keep the others waiting.
+        const many = n > 5;
+        await frame(many ? L.latLngBounds(pts).pad(0.12) : L.latLngBounds(first.coords), tok, 14);
         const man = mover(r, pts[0]);
         addStop(r, stops[0], 0, n, true);
-        await wait(700, tok);
+        await wait(500, tok);
         let tot = 0;
         for (let i = 0; i < n - 1; i++) {
           const leg = await legs[i]; check(tok);
-          if (i > 0) await frame(L.latLngBounds(leg.coords), tok, 14);
-          await drive(leg, r, man, Math.max(1500, Math.min(3500, 1300 + leg.km * 80)), tok, k => {
+          if (i > 0 && !many) await frame(L.latLngBounds(leg.coords), tok, 14);
+          await drive(leg, r, man, many ? Math.max(700, 14000 / (n - 1)) : Math.max(1300, Math.min(2800, 1100 + leg.km * 60)), tok, k => {
             dist(tot + leg.km * k); if (bars[i]) bars[i].style.width = (k * 100).toFixed(1) + '%';
           }, RT.g);
           tot += leg.km; dist(tot);
           addStop(r, stops[i + 1], i + 1, n, true); at(i + 2);
-          await wait(700, tok);
+          await wait(many ? 250 : 600, tok);
         }
         if (current) current.classList.remove('cur');
         RT.g.removeLayer(man);
         q('.rt-k').textContent = `${n} PLACES VISITED`;
         await frame(L.latLngBounds(pts).pad(0.15), tok, 14);
-        await wait(3500, tok);
+        await wait(2500, tok);
       } catch (e) {
         if (e !== CANCEL) console.warn('Trip stopped:', e);
       } finally {

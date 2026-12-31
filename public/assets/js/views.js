@@ -321,47 +321,52 @@ const Views = (() => {
   }
 
   // --------------------------------------------------------------- Field service engineers
-  // The map card is kept across data refreshes; EngineerMap (engineer-map.js) shows one engineer after another in it.
-  function engineersMap() {
-    const stats = [['people', 'Engineers', 'var(--s1)'], ['jobs', 'Jobs closed', 'var(--s3)'], ['map', 'On the map', 'var(--s7)']];
-    return card('', `<div class="lk-wrap">
-        <div class="lk-copy em-copy">
-          <span class="lk-soon"><span class="lk-soon-dot"></span>Last working day</span>
-          <h3 class="lk-title">Field service engineers</h3>
-          <div class="lk-stats em-stats">${stats.map(([k, t, c], i) => `<div class="lk-stat" style="--k:${i};--c:${c}"><b data-em-stat="${k}">–</b><span>${t}</span></div>`).join('')}</div>
-          <div class="em-card" data-em-card></div>
-          <p class="em-note">The reports have no visit times: the order of places is the shortest way, and the distance is an estimate between the machines' recorded locations.</p>
-        </div>
+  // The map cards are kept across data refreshes; EngineerMap (engineer-map.js) shows one engineer after another in each.
+  function engineersMap(g) {
+    const stats = [['people', 'Technicians', 'var(--s1)'], ['jobs', 'Jobs closed', 'var(--s3)'], ['map', 'On the map', 'var(--s7)']];
+    return card('', `<div class="em-wrap">
+        <div class="em-top"><div><span class="lk-soon"><span class="lk-soon-dot"></span>Last working day</span><h3 class="lk-title">${esc(g.title)}</h3></div>
+          <div class="lk-stats em-stats">${stats.map(([k, t, c], i) => `<div class="lk-stat" style="--k:${i};--c:${c}"><b data-em-stat="${k}">–</b><span>${t}</span></div>`).join('')}</div></div>
         <div class="lk-frame"><div class="lk-map">
-          <div class="lk-map-el em-map-el" aria-label="Map of Sri Lanka with the engineers' closed jobs"></div>
-          <div class="lk-badge" aria-hidden="true"><span class="lk-badge-dot"></span><span data-em-badge>Engineers</span></div>
+          <div class="lk-map-el em-map-el" data-em-group="${g.id}" aria-label="Map of Sri Lanka with the closed jobs of the ${esc(g.title)}"></div>
+          <div class="lk-badge" aria-hidden="true"><span class="lk-badge-dot"></span><span data-em-badge>Technicians</span></div>
         </div></div>
-      </div>`, { span: 'span-12', cls: ready(['technicianVisitsList']) ? 'lk-card' : '', needs: ['technicianVisitsList'], waitTitle: 'Field service engineers' });
+        <div class="em-card" data-em-card></div>
+        <p class="em-note"><span data-em-noplace></span>The reports have no visit times: the order of places is the shortest way, and the distance is an estimate between the machines' recorded locations.</p>
+      </div>`, { span: 'span-6', cls: ready(['technicianVisitsList']) ? 'lk-card' : '', needs: ['technicianVisitsList'], waitTitle: esc(g.title) });
+  }
+
+  // Departments side by side, each with its own summary and its own people.
+  const DEPT_ROWS = 8;
+  function deptColumns(cols) {
+    return `<div class="dept-cols">${cols.map(d => `<div class="dept-col" style="--c:${d.color}">
+        <div class="dept-sum"><div class="dept-name">${esc(d.department)}</div><div class="dept-n">${int(d.total)}<small>${d.label}</small></div>
+          ${d.share == null ? '' : `<div class="dept-bar"><span style="width:${Math.min(100, d.share)}%"></span></div>`}<div class="dept-note">${d.note}</div></div>
+        <div class="lb">${d.rows.slice(0, DEPT_ROWS).join('') || '<div class="dept-more">Nothing waiting</div>'}</div>
+        ${d.rows.length > DEPT_ROWS ? `<div class="dept-more">and ${d.rows.length - DEPT_ROWS} more</div>` : ''}</div>`).join('')}</div>`;
   }
 
   function engineers(m) {
     const E = m.engineers, B = E.breakdowns, V = E.services;
     const share = (a, b) => pct(Analytics.pct(a, b), 0);
-    const oldCard = (title, O, color, line) => {
-      const max = O.list[0] ? O.list[0].count : 1;
-      return card(title, `<div class="lb">${O.list.slice(0, 10).map((r, i) => lbRow(r, i, {
-        value: `${int(r.count)}<small>oldest ${int(r.oldest)} days</small>`,
-        sub: `${esc(r.department)} · ${line(r)}`, share: (r.count / max) * 100, color, attention: true
-      })).join('')}</div>`, { span: 'span-6', needs: ['technicianOldJobsList'], sub: `Needs attention · ${Math.min(10, O.list.length)} of ${O.list.length} engineers · last 30 days` });
-    };
-    const busiest = [...E.days].sort((a, b) => b.jobs.length - a.jobs.length);
-    const most = busiest[0] ? busiest[0].jobs.length : 1;
+    const people = n => `${n} technician${n === 1 ? '' : 's'}`;
+    const oldCard = (title, O, color, label, line) => card(title, deptColumns(O.departments.map(d => ({
+      department: d.department, total: d.total, label, color, share: d.received ? d.closed / d.received * 100 : null,
+      note: `${int(d.closed)} of ${int(d.received)} closed (${share(d.closed, d.received)})<br>${d.list.length ? `${people(d.list.length)} · oldest ${int(d.oldest)} days` : 'Nothing waiting'}`,
+      rows: d.list.map((r, i) => lbRow(r, i, { value: int(r.count), sub: `${line(r)} · oldest ${int(r.oldest)} days`, share: (r.count / d.list[0].count) * 100, color, attention: true }))
+    }))), { span: 'span-12', needs: ['technicianOldJobsList'], sub: 'Needs attention · received in the last 30 days · each department on its own' });
     return `<div class="grid">
-      ${engineersMap()}
-      ${kpi({ ic: 'check', needs: ['technicianVisitsList'], label: `Jobs closed on ${esc(E.newestDay || 'the last day')}`, value: cu(E.newestJobs, 'int', 'e.new'), color: 'var(--s3)', sub: `By ${E.newestPeople} engineers`, span: 'span-4' })}
-      ${kpi({ ic: 'alert', needs: ['technicianOldJobsList'], label: 'Breakdowns waiting 8-30 days', value: cu(B.total, 'int', 'e.bd'), color: 'var(--critical)', sub: `${int(B.closed)} of ${int(B.received)} closed in 30 days (${share(B.closed, B.received)})`, span: 'span-4' })}
-      ${kpi({ ic: 'clock', needs: ['technicianOldJobsList'], label: 'Service jobs not closed, 30 days', value: cu(V.total, 'int', 'e.sv'), color: 'var(--warning)', sub: `${int(V.closed)} of ${int(V.received)} closed in 30 days (${share(V.closed, V.received)})`, span: 'span-4' })}
-      ${oldCard('Breakdowns not closed after 1 week', B, 'var(--critical)', r => `closed ${int(r.closed)} of ${int(r.received)} in 30 days`)}
-      ${oldCard('Service jobs not closed', V, 'var(--warning)', r => `over 1 week: ${int(r.overWeek)}`)}
-      ${card('Most jobs closed on the last working day', `<div class="em-two">${busiest.slice(0, 10).map((g, i) => lbRow(g, i, {
-        value: `${g.jobs.length} closed<small>${g.avgTaken == null ? '' : `avg ${g.avgTaken.toFixed(1)} days from call`}</small>`,
-        sub: `${esc(g.department)} · ${esc(g.dayText)} · ${g.onMap} on the map`, share: (g.jobs.length / most) * 100, color: 'var(--s3)'
-      })).join('')}</div>`, { span: 'span-12', needs: ['technicianVisitsList'], sub: `Top ${Math.min(10, busiest.length)} of ${busiest.length}` })}
+      ${E.maps.map(engineersMap).join('')}
+      ${kpi({ ic: 'check', needs: ['technicianVisitsList'], label: `Jobs closed on ${esc(E.newestDay || 'the last day')}, all departments`, value: cu(E.newestJobs, 'int', 'e.new'), color: 'var(--s3)', sub: `By ${E.newestPeople} engineers`, span: 'span-4' })}
+      ${kpi({ ic: 'alert', needs: ['technicianOldJobsList'], label: 'Breakdowns waiting 8-30 days, all departments', value: cu(B.total, 'int', 'e.bd'), color: 'var(--critical)', sub: `${int(B.closed)} of ${int(B.received)} closed in 30 days (${share(B.closed, B.received)})`, span: 'span-4' })}
+      ${kpi({ ic: 'clock', needs: ['technicianOldJobsList'], label: 'Service jobs not closed, 30 days, all departments', value: cu(V.total, 'int', 'e.sv'), color: 'var(--warning)', sub: `${int(V.closed)} of ${int(V.received)} closed in 30 days (${share(V.closed, V.received)})`, span: 'span-4' })}
+      ${oldCard('Breakdowns not closed after 1 week', B, 'var(--critical)', 'breakdowns waiting', r => `closed ${int(r.closed)} of ${int(r.received)}`)}
+      ${oldCard('Service jobs not closed', V, 'var(--warning)', 'services waiting', r => `over 1 week: ${int(r.overWeek)}`)}
+      ${card('Jobs closed on the last working day', deptColumns(E.dayDepartments.map(d => {
+        const list = [...d.list].sort((a, b) => b.jobs.length - a.jobs.length);
+        return { department: d.department, total: d.jobs, label: 'jobs closed', color: 'var(--s3)', share: null, note: people(list.length),
+          rows: list.map((g, i) => lbRow(g, i, { value: g.jobs.length, sub: `${esc(g.dayText)}${g.avgTaken == null ? '' : ` · avg ${g.avgTaken.toFixed(1)} days from call`}`, share: (g.jobs.length / list[0].jobs.length) * 100, color: 'var(--s3)' })) };
+      })), { span: 'span-12', needs: ['technicianVisitsList'], sub: 'Each technician\'s own last working day, by department' })}
     </div>`;
   }
 

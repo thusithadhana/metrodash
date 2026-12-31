@@ -980,6 +980,27 @@ body.on-static #btnPrev, body.on-static #btnNext { opacity: .6; }
 .em-job span { font-size: 12px; color: var(--text-3); }
 .em-job em { font-style: normal; font-size: 12px; font-weight: 700; white-space: nowrap; }
 .em-note { margin: 10px 0 0; font-size: 11.5px; line-height: 1.45; color: var(--text-3); }
+.em-wrap { display: flex; flex-direction: column; gap: 12px; height: 100%; }
+.em-top { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+.em-top .lk-title { margin: 8px 0 0; font-size: 24px; }
+.em-top .em-stats { flex: 0 1 300px; margin: 0; }
+.em-wrap .lk-frame { flex: none; height: 334px; min-height: 0; }
+.em-wrap .em-card { flex: none; height: 196px; min-height: 0; margin: 0; }
+.em-wrap .em-head { margin-bottom: 8px; }
+.em-wrap .em-jobs { min-height: 0; }
+.em-wrap .em-note { margin: 0; }
+.dept-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr)); gap: 14px; }
+.dept-col { min-width: 0; }
+.dept-sum { padding: 12px 14px; margin-bottom: 8px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--border); border-top: 3px solid var(--c); }
+.dept-name { font-size: 13px; font-weight: 800; color: var(--accent); }
+.dept-n { font-size: 28px; font-weight: 800; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.dept-n small { margin-left: 6px; font-size: 12px; font-weight: 650; color: var(--text-3); }
+.dept-bar { height: 6px; margin: 4px 0 6px; border-radius: 4px; overflow: hidden; background: var(--track); }
+.dept-bar span { display: block; height: 100%; background: var(--good); }
+.dept-note { font-size: 12px; line-height: 1.45; color: var(--text-2); }
+.dept-more { padding: 6px 10px; font-size: 12px; font-weight: 650; color: var(--text-3); }
+.dept-col .lb-row { gap: 9px; padding: 7px 4px; }
+.dept-col .lb-name, .dept-col .lb-sub { white-space: normal; }
 .em-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 0 26px; }
 .rank.warn { color: var(--c); background: color-mix(in srgb, var(--c) 14%, transparent); border: 0; }
 .rank.warn svg { width: 16px; height: 16px; fill: var(--c); }
