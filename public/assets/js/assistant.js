@@ -562,7 +562,12 @@
     // fallback, used when the AI is unconfigured or unavailable.
     var r = route(q);
     if (aiState !== 'off') {
-      askServer(q).then(function (html) { t.remove(); addMsg('bot', html || r.html); });
+      // Never leave the chat "thinking" forever: whichever happens first wins —
+      // the AI reply, or (after the guard) the engine's own answer.
+      var settled = false;
+      var finish = function (html) { if (settled) return; settled = true; clearTimeout(guard); t.remove(); addMsg('bot', html || r.html); };
+      var guard = setTimeout(function () { finish(null); }, 16000);
+      askServer(q).then(function (html) { finish(html); }, function () { finish(null); });
     } else {
       setTimeout(function () { t.remove(); addMsg('bot', r.html); }, 240 + Math.random() * 220);
     }
