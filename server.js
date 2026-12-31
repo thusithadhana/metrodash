@@ -67,7 +67,7 @@ const ASSISTANT_SYSTEM = [
   'Answer ONLY from the DATA. Never invent or guess figures that are not in it. If the DATA does not contain the answer, say so briefly and suggest what you can show instead.',
   'All money is Sri Lankan Rupees. Format large amounts compactly, e.g. "LKR 56.7M"; smaller ones in full, e.g. "LKR 448,721". Percentages to at most one decimal.',
   'Be friendly and brief for a business reader: a short sentence, then tight bullet points. Use **bold** for key numbers. Do not output tables or code blocks.',
-  'Scope is this dashboard: CSBM revenue, departments, debtors, service technicians, sales, pipeline, field sales and people. Politely decline anything unrelated.'
+  'Scope is this dashboard: CSBM revenue, departments, debtors, service technicians, sales, pipeline, field sales and people. For anything clearly unrelated (weather, general trivia, etc.), reply in ONE friendly sentence that you focus on the CSBM dashboard and offer what you can show \u2014 never stay silent or leave it blank.'
 ].join(' ');
 
 function readJsonBody(req, limit = 96 * 1024) {
@@ -79,7 +79,7 @@ function readJsonBody(req, limit = 96 * 1024) {
   });
 }
 
-function callGemini(question, context) {
+function callGemini(question, context, model) {
   return new Promise((resolve, reject) => {
     const payload = JSON.stringify({
       system_instruction: { parts: [{ text: ASSISTANT_SYSTEM }] },
@@ -88,16 +88,16 @@ function callGemini(question, context) {
     });
     const r = https.request({
       hostname: 'generativelanguage.googleapis.com',
-      path: '/v1beta/models/' + encodeURIComponent(GEMINI_MODEL) + ':generateContent',
+      path: '/v1beta/models/' + encodeURIComponent(model) + ':generateContent',
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_API_KEY, 'Content-Length': Buffer.byteLength(payload) },
-      timeout: 30000
+      timeout: 12000
     }, resp => {
       const chunks = [];
       resp.on('data', c => chunks.push(c));
       resp.on('end', () => {
         const text = Buffer.concat(chunks).toString('utf8');
-        if (resp.statusCode !== 200) return reject(new Error('Gemini ' + resp.statusCode + ': ' + text.slice(0, 200)));
+        if (resp.statusCode !== 200) { const e = new Error('Gemini ' + resp.statusCode + ' (' + model + '): ' + text.slice(0, 160)); e.status = resp.statusCode; return reject(e); }
         try {
           const data = JSON.parse(text);
           const c = (data.candidates || [])[0] || {};
@@ -106,7 +106,7 @@ function callGemini(question, context) {
         } catch (e) { reject(new Error('Bad Gemini response')); }
       });
     });
-    r.on('timeout', () => r.destroy(new Error('Gemini timed out')));
+    r.on('timeout', () => r.destroy(Object.assign(new Error('Timeout (' + model + ')'), { status: 504 })));
     r.on('error', reject);
     r.end(payload);
   });
@@ -118,9 +118,24 @@ async function handleAssistant(req, res) {
     const body = await readJsonBody(req);
     const question = String(body.question || '').slice(0, 1000).trim();
     if (!question) return sendJson(res, 400, { success: false, error: 'question is required' });
-    const answer = await callGemini(question, body.context || {});
-    if (!answer) return sendJson(res, 502, { success: false, fallback: true, error: 'Empty answer from Gemini' });
-    return sendJson(res, 200, { success: true, answer: answer });
+    const context = body.context || {};
+    // Try the configured model first, then stable alternates, so an overloaded
+    // (503/429) or retired (404) model never leaves the chat hanging.
+    const chain = [];
+    [GEMINI_MODEL, 'gemini-3.8-flash', 'gemini-2.5-flash', 'gemini-flash-latest'].forEach(m => { if (m && !chain.includes(m)) chain.push(m); });
+    let lastErr = 'No model responded';
+    for (const m of chain) {
+      try {
+        const answer = await callGemini(question, context, m);
+        if (answer) return sendJson(res, 200, { success: true, answer, model: m });
+        lastErr = 'Empty answer (' + m + ')';
+      } catch (err) {
+        lastErr = err.message;
+        const s = err.status || 0;
+        if (s && s !== 404 && s !== 429 && s < 500) break; // bad key/request won't improve with another model
+      }
+    }
+    return sendJson(res, 502, { success: false, fallback: true, error: lastErr });
   } catch (err) {
     console.error('assistant:', err.message);
     return sendJson(res, 502, { success: false, fallback: true, error: 'AI request failed' });
