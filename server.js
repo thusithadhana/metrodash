@@ -60,7 +60,11 @@ const HOST = setting('HOST', '0.0.0.0');
 // Free AI layer for the chatbot (Google Gemini). Key stays server-side; without
 // it the browser uses its built-in engine. Get a free key at aistudio.google.com/apikey.
 const GEMINI_API_KEY = setting('GEMINI_API_KEY');
-const GEMINI_MODEL = setting('GEMINI_MODEL', 'gemini-3.8-flash');
+const GEMINI_MODEL = setting('GEMINI_MODEL', 'gemini-2.5-flash');
+// Groq is the automatic fallback when Gemini fails or its free quota is exhausted.
+// Free, with much more generous limits. Get a key at https://console.groq.com/keys .
+const GROQ_API_KEY = setting('GROQ_API_KEY');
+const GROQ_MODEL = setting('GROQ_MODEL', 'llama-3.3-70b-versatile');
 const ASSISTANT_SYSTEM = [
   "You are the \"CSBM Assistant\", a concise analyst inside Metropolitan Technologies' CSBM (copier/printer) dashboard.",
   'You are given a DATA snapshot (JSON) of the live dashboard and a QUESTION from a viewer.',
@@ -112,29 +116,85 @@ function callGemini(question, context, model) {
   });
 }
 
+function callGroq(question, context, model) {
+  return new Promise((resolve, reject) => {
+    const payload = JSON.stringify({
+      model,
+      messages: [
+        { role: 'system', content: ASSISTANT_SYSTEM },
+        { role: 'user', content: 'DATA (live dashboard snapshot):\n' + JSON.stringify(context) + '\n\nQUESTION: ' + question }
+      ],
+      max_tokens: 800, temperature: 0.3
+    });
+    const r = https.request({
+      hostname: 'api.groq.com',
+      path: '/openai/v1/chat/completions',
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + GROQ_API_KEY, 'Content-Length': Buffer.byteLength(payload) },
+      timeout: 12000
+    }, resp => {
+      const chunks = [];
+      resp.on('data', c => chunks.push(c));
+      resp.on('end', () => {
+        const text = Buffer.concat(chunks).toString('utf8');
+        if (resp.statusCode !== 200) { const e = new Error('Groq ' + resp.statusCode + ' (' + model + '): ' + text.slice(0, 160)); e.status = resp.statusCode; return reject(e); }
+        try {
+          const data = JSON.parse(text);
+          resolve(String((((data.choices || [])[0] || {}).message || {}).content || '').trim());
+        } catch (e) { reject(new Error('Bad Groq response')); }
+      });
+    });
+    r.on('timeout', () => r.destroy(Object.assign(new Error('Timeout (Groq ' + model + ')'), { status: 504 })));
+    r.on('error', reject);
+    r.end(payload);
+  });
+}
+
 async function handleAssistant(req, res) {
-  if (!GEMINI_API_KEY) return sendJson(res, 503, { success: false, fallback: true, error: 'AI is not configured (GEMINI_API_KEY not set).' });
+  if (!GEMINI_API_KEY && !GROQ_API_KEY) return sendJson(res, 503, { success: false, fallback: true, error: 'AI is not configured (no GEMINI_API_KEY or GROQ_API_KEY).' });
   try {
     const body = await readJsonBody(req);
     const question = String(body.question || '').slice(0, 1000).trim();
     if (!question) return sendJson(res, 400, { success: false, error: 'question is required' });
     const context = body.context || {};
-    // Try the configured model first, then stable alternates, so an overloaded
-    // (503/429) or retired (404) model never leaves the chat hanging.
-    const chain = [];
-    [GEMINI_MODEL, 'gemini-3.8-flash', 'gemini-2.5-flash', 'gemini-flash-latest'].forEach(m => { if (m && !chain.includes(m)) chain.push(m); });
-    let lastErr = 'No model responded';
-    for (const m of chain) {
-      try {
-        const answer = await callGemini(question, context, m);
-        if (answer) return sendJson(res, 200, { success: true, answer, model: m });
-        lastErr = 'Empty answer (' + m + ')';
-      } catch (err) {
-        lastErr = err.message;
-        const s = err.status || 0;
-        if (s && s !== 404 && s !== 429 && s < 500) break; // bad key/request won't improve with another model
+    let lastErr = 'No provider responded';
+
+    // 1) Gemini first (free). Configured model, then stable alternates for a retired
+    //    (404) or overloaded (503) model. A 429 means the quota is exhausted -> stop
+    //    Gemini and let Groq take over.
+    if (GEMINI_API_KEY) {
+      const chain = [];
+      [GEMINI_MODEL, 'gemini-2.5-flash', 'gemini-flash-latest'].forEach(m => { if (m && !chain.includes(m)) chain.push(m); });
+      for (const m of chain) {
+        try {
+          const answer = await callGemini(question, context, m);
+          if (answer) return sendJson(res, 200, { success: true, answer, provider: 'gemini', model: m });
+          lastErr = 'Empty answer (' + m + ')';
+        } catch (err) {
+          lastErr = err.message;
+          const s = err.status || 0;
+          if (s && s !== 404 && s < 500) break;
+        }
       }
     }
+
+    // 2) Groq fallback (free, generous) when Gemini failed or its quota is used up.
+    if (GROQ_API_KEY) {
+      const chain = [];
+      [GROQ_MODEL, 'llama-3.3-70b-versatile', 'llama-3.1-8b-instant'].forEach(m => { if (m && !chain.includes(m)) chain.push(m); });
+      for (const m of chain) {
+        try {
+          const answer = await callGroq(question, context, m);
+          if (answer) return sendJson(res, 200, { success: true, answer, provider: 'groq', model: m });
+          lastErr = 'Empty answer (Groq ' + m + ')';
+        } catch (err) {
+          lastErr = err.message;
+          const s = err.status || 0;
+          if (s && s !== 404 && s < 500) break;
+        }
+      }
+    }
+
     return sendJson(res, 502, { success: false, fallback: true, error: lastErr });
   } catch (err) {
     console.error('assistant:', err.message);
