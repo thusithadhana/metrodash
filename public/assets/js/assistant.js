@@ -27,6 +27,8 @@
   var SEEN_KEY = 'mmi-assistant-seen-v1';   // first-visit banner shown
   var NAME_KEY = 'mmi-assistant-name-v1';   // remembered first name
   var EMAIL_KEY = 'mmi-assistant-email-v1'; // remembered sign-in email
+  var AI_URL = '/api/assistant';            // server proxy to the free Gemini layer
+  var aiState = 'unknown';                  // 'unknown' | 'on' | 'off' (learned at runtime)
 
   // ---------------------------------------------------------------- helpers
   function A() { return window.Analytics; }
@@ -355,6 +357,70 @@
       '<div class="mi-faint" style="margin-top:8px">Try rephrasing, or tap a suggestion below.</div>';
   }
 
+  // ---------------------------------------------------------------- AI layer (free Gemini)
+  // Only called for questions the built-in engine could not answer, so common
+  // questions stay instant and free. A compact live snapshot grounds the model
+  // in real figures; without a server key the call 503s and we keep the engine's
+  // polite "no answer" reply.
+  function round(v) { return Math.round(Number(v) || 0); }
+  function buildContext(m) {
+    if (!m) return { ready: false };
+    try {
+      var take = function (a, n, f) { return (a || []).slice(0, n).map(f); };
+      var P = m.period || {}, R = (m.revenue && m.revenue.total) || {};
+      return {
+        ready: true, currency: 'LKR', asOf: new Date().toISOString(), user: getName() || null,
+        period: { month: P.monthName, day: P.day, daysInMonth: P.daysInMonth, daysLeft: P.daysLeft, elapsedPct: round(P.elapsedPct) },
+        revenue: {
+          actual: round(R.actual), projection: round(R.projection), pct: R.pct == null ? null : round(R.pct), gap: round(R.gap), forecast: round(R.forecast), requiredPerDay: round(R.requiredPerDay),
+          departments: take(m.revenue && m.revenue.divisions, 16, function (d) { return { name: d.name, actual: round(d.actual), projection: round(d.projection), pct: d.pct == null ? null : round(d.pct), share: round(d.share), gap: round(d.gap), pace: d.status }; })
+        },
+        debtors: m.debtors ? { total: round(m.debtors.total), over90: round(m.debtors.over90), over90Pct: round(m.debtors.pct), departments: take(m.debtors.departments, 16, function (d) { return { name: d.name, total: round(d.total), over90: round(d.over90), over90Pct: round(d.pct) }; }) } : null,
+        service: m.service ? {
+          techTeamTurnover: round(m.service.techTotal), techAvg: round(m.service.techAvg),
+          technicians: take(m.service.techs, 14, function (t) { return { name: t.name, area: t.area, total: round(t.total), amc: round(t.amc), estimate: round(t.estimate) }; }),
+          coordinators: take(m.service.coordinators, 12, function (c) { return { name: c.name, role: c.role, actual: round(c.actual), target: round(c.target), pct: c.pct == null ? null : round(c.pct) }; })
+        } : null,
+        sales: m.sales ? { printerTotal: round(m.sales.printerTotal), tonerTotal: round(m.sales.tonerTotal), tonerUnits: round(m.sales.tonerQty), topPrinter: take(m.sales.printer, 10, function (p) { return { name: p.name, actual: round(p.actual) }; }), topToner: take(m.sales.toner, 10, function (t) { return { name: t.name, value: round(t.value), units: round(t.qty) }; }) } : null,
+        pipeline: m.pipeline ? { pending: round(m.pipeline.pendingTotal), pendingAmc: round(m.pipeline.amcTotal), pendingEstimates: round(m.pipeline.estTotal), invoicedToday: round(m.pipeline.todayTotal), estimatesGeneratedLatest: m.pipeline.genLatest ? m.pipeline.genLatest.count : null, estimatesGeneratedMonth: m.pipeline.genTotal } : null,
+        field: (m.field && m.field.available) ? { available: true, visitsToday: m.field.team.visitsToday, callsToday: m.field.team.callsToday, activeReps: m.field.activeToday, visitsMonth: m.field.team.visitsMonth, visitsTarget: m.field.team.targetVisits, leaderboard: take(m.field.leaderboard, 8, function (r) { return { name: r.name, visits: r.visits, calls: r.calls }; }) } : { available: false },
+        followUps: (m.followUps && m.followUps.list && m.followUps.list.length) ? { achieved: m.followUps.achieved, target: m.followUps.target, pct: round(m.followUps.pct), onPace: m.followUps.onPace, coordinators: m.followUps.list.length } : null,
+        champions: take(m.champions, 10, function (c) { return { category: c.category, name: c.name, value: c.value }; }),
+        insights: take(m.insights, 12, function (i) { return { severity: i.severity, area: i.area, title: i.title, detail: i.text }; })
+      };
+    } catch (e) { return { ready: true, note: 'partial snapshot' }; }
+  }
+
+  // tiny safe markdown -> HTML (bold, italics, bullets, numbered, headings)
+  function mdToHtml(src) {
+    var s = esc(src);
+    s = s.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/(^|[^*])\*(?!\*)([^*]+?)\*(?!\*)/g, '$1<i>$2</i>');
+    var lines = s.split(/\r?\n/), out = [], list = null;
+    function closeList() { if (list) { out.push('</' + list + '>'); list = null; } }
+    lines.forEach(function (ln) {
+      var t = ln.trim();
+      if (/^#{1,6}\s+/.test(t)) { closeList(); out.push('<h4>' + t.replace(/^#{1,6}\s+/, '') + '</h4>'); return; }
+      var ul = t.match(/^[-*\u2022]\s+(.*)/), ol = t.match(/^\d+[.)]\s+(.*)/);
+      if (ul) { if (list !== 'ul') { closeList(); out.push('<ul>'); list = 'ul'; } out.push('<li>' + ul[1] + '</li>'); return; }
+      if (ol) { if (list !== 'ol') { closeList(); out.push('<ol>'); list = 'ol'; } out.push('<li>' + ol[1] + '</li>'); return; }
+      closeList(); if (t) out.push('<p>' + t + '</p>');
+    });
+    closeList(); return out.join('');
+  }
+
+  // Ask the server's Gemini proxy. Resolves to HTML, or null to use the fallback.
+  function askServer(question) {
+    return fetch(AI_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question: question, context: buildContext(model()) }) })
+      .then(function (r) {
+        if (r.status === 503 || r.status === 404) { aiState = 'off'; return null; }
+        return r.json().then(function (d) {
+          if (d && d.success && d.answer) { aiState = 'on'; return mdToHtml(d.answer); }
+          if (d && d.fallback) { aiState = 'off'; }
+          return null;
+        });
+      }).catch(function () { return null; });
+  }
+
   // ---------------------------------------------------------------- router
   function route(text) {
     var q = String(text || '').trim();
@@ -376,24 +442,25 @@
     if (!m) return { html: needData() };
 
     // intents (order matters: specific before general)
-    if (/\b(most productive|productiv|rank|ranking|best employ|top perform|leaderboard of|who.*(best|top|leading))\b/.test(ql)) return { html: ansProductive(m) };
-    if (/\b(champion|category leader|best in each|leaders)\b/.test(ql)) return { html: ansChampions(m) };
-    if (/\b(focus|need(s)? (focus|attention|work|improve)|weak|behind|problem|worst|concern|risk|flag)\b/.test(ql)) return { html: ansFocus(m) };
-    if (/\b(doing well|going well|good (news|areas)|strong|ahead|on pace|positive|win)\b/.test(ql)) return { html: ansDoingWell(m) };
-    if (/\b(debtor|over ?90|overdue|collection|owed|receivable)\b/.test(ql)) return { html: ansDebtors(m) };
+    if (/\b(most productive|productiv|rank|best employ|top perform|leaderboard)|who.*(productive|best|top|leading|perform)/.test(ql)) return { html: ansProductive(m) };
+    if (/\b(champion|category leader|best in each|leader)/.test(ql)) return { html: ansChampions(m) };
+    if (/\b(focus|need(s)? (focus|attention|work|improve)|weak|behind|problem|worst|concern|risk|flag)/.test(ql)) return { html: ansFocus(m) };
+    if (/\b(doing well|going well|good (news|areas)|strong|ahead|on pace|positive|winning)/.test(ql)) return { html: ansDoingWell(m) };
+    if (/\b(debtor|over ?90|overdue|collection|owed|receivable)/.test(ql)) return { html: ansDebtors(m) };
     if (/\bcoordinator/.test(ql)) return { html: ansCoordinators(m) };
-    if (/\btoner\b/.test(ql)) return { html: ansToner(m) };
+    if (/\btoner/.test(ql)) return { html: ansToner(m) };
     if (/\b(printer|consumable)/.test(ql)) return { html: ansPrinter(m) };
     if (/\bfollow[- ]?ups?\b|\bfollow up\b/.test(ql)) return { html: ansFollowUps(m) };
     if (/\b(workshop|nishantha)\b/.test(ql)) return { html: ansWorkshop(m) };
     if (/\bengineers?\b|\bbreakdowns?\b(?! by| of)|\bold jobs\b/.test(ql)) return { html: ansEngineers(m) };
     if (/\b(technicians?|tech\b|copier service|service (turnover|team|perform|doing)|amc)\b/.test(ql)) return { html: ansTechs(m) };
     if (/\b(field|rep\b|reps|visit|sales team|on the road|attendance)\b/.test(ql)) return { html: ansField(m) };
-    if (/\b(install\w*|invoic\w*|today|yesterday|last day|generat\w*|daily)\b/.test(ql)) return { html: ansInvoiceToday(m) };
+    if (/\b(invoic\w*|generat\w*|install\w*|daily)\b/.test(ql) ||
+        (/\b(today|yesterday|last day|this morning)\b/.test(ql) && /\b(invoic|sale|sold|revenue|collect|generat|amc|estimate|do|did|done|much|total|number|figure|business|copier)\b/.test(ql))) return { html: ansInvoiceToday(m) };
     if (/\b(pending|pipeline|waiting)\b/.test(ql)) return { html: ansPipeline(m) };
     if (/\b(by department|per department|by division|breakdown|each department|all department)\b/.test(ql)) return { html: ansDivisions(m) };
     if (/\b(best|top|worst|strongest|weakest|biggest|highest|lowest)\s+(department|division|area)/.test(ql)) return { html: ansDivisions(m) };
-    if (/\b(revenue|sales|turnover|projection|target|actual|performance|how (are|r) we|overview|summary|this month|status)\b/.test(ql)) {
+    if (/\b(revenue|sales|turnover|projection|target|actual|performance|overview|summary|this month|status|overall|business|company|how (are|r|s|is) (we|the|it|things|business))\b/.test(ql)) {
       if (/\b(department|division|breakdown)\b/.test(ql)) return { html: ansDivisions(m) };
       return { html: ansOverview(m) };
     }
@@ -402,8 +469,9 @@
     var look = ansLookup(m, ql);
     if (look) return { html: look };
 
-    // fallback: overview + nudge
-    return { html: ansOverview(m) + '<div class="mi-faint" style="margin-top:10px">I answered with the overview \u2014 I can also break it down by department, debtors, people or what needs focus. Try a suggestion below.</div>' };
+    // nothing matched - let the AI layer try (if configured); otherwise the
+    // polite "no answer" below is shown.
+    return { html: ansNoAnswer(), ai: true };
   }
 
   // ---------------------------------------------------------------- identity store
@@ -485,9 +553,17 @@
     addMsg('me', esc(q));
     el.input.value = '';
 
-    var ans = fastLocal(q) || route(q).html;
+    var fast = fastLocal(q);
     var t = typing();
-    setTimeout(function () { t.remove(); addMsg('bot', ans); }, 240 + Math.random() * 260);
+    if (fast) { setTimeout(function () { t.remove(); addMsg('bot', fast); }, 240 + Math.random() * 220); return; }
+
+    // engine first; only unmatched questions try the (free) AI layer
+    var r = route(q);
+    if (r.ai && aiState !== 'off') {
+      askServer(q).then(function (html) { t.remove(); addMsg('bot', html || r.html); });
+    } else {
+      setTimeout(function () { t.remove(); addMsg('bot', r.html); }, 240 + Math.random() * 220);
+    }
   }
 
   function greeting() {
