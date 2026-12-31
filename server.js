@@ -56,6 +56,76 @@ const setting = (name, fallback = '') => process.env[name] || dotEnv[name] || fa
 
 const PORT = parseInt(setting('PORT', '3000'), 10);
 const HOST = setting('HOST', '0.0.0.0');
+
+// Free AI layer for the chatbot (Google Gemini). Key stays server-side; without
+// it the browser uses its built-in engine. Get a free key at aistudio.google.com/apikey.
+const GEMINI_API_KEY = setting('GEMINI_API_KEY');
+const GEMINI_MODEL = setting('GEMINI_MODEL', 'gemini-2.0-flash');
+const ASSISTANT_SYSTEM = [
+  "You are the \"CSBM Assistant\", a concise analyst inside Metropolitan Technologies' CSBM (copier/printer) dashboard.",
+  'You are given a DATA snapshot (JSON) of the live dashboard and a QUESTION from a viewer.',
+  'Answer ONLY from the DATA. Never invent or guess figures that are not in it. If the DATA does not contain the answer, say so briefly and suggest what you can show instead.',
+  'All money is Sri Lankan Rupees. Format large amounts compactly, e.g. "LKR 56.7M"; smaller ones in full, e.g. "LKR 448,721". Percentages to at most one decimal.',
+  'Be friendly and brief for a business reader: a short sentence, then tight bullet points. Use **bold** for key numbers. Do not output tables or code blocks.',
+  'Scope is this dashboard: CSBM revenue, departments, debtors, service technicians, sales, pipeline, field sales and people. Politely decline anything unrelated.'
+].join(' ');
+
+function readJsonBody(req, limit = 96 * 1024) {
+  return new Promise((resolve, reject) => {
+    let size = 0; const chunks = [];
+    req.on('data', c => { size += c.length; if (size > limit) { req.destroy(); reject(new Error('Body too large')); } else chunks.push(c); });
+    req.on('end', () => { try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')); } catch (e) { reject(new Error('Invalid JSON body')); } });
+    req.on('error', reject);
+  });
+}
+
+function callGemini(question, context) {
+  return new Promise((resolve, reject) => {
+    const payload = JSON.stringify({
+      system_instruction: { parts: [{ text: ASSISTANT_SYSTEM }] },
+      contents: [{ role: 'user', parts: [{ text: 'DATA (live dashboard snapshot):\n' + JSON.stringify(context) + '\n\nQUESTION: ' + question }] }],
+      generationConfig: { maxOutputTokens: 800, temperature: 0.3 }
+    });
+    const r = https.request({
+      hostname: 'generativelanguage.googleapis.com',
+      path: '/v1beta/models/' + encodeURIComponent(GEMINI_MODEL) + ':generateContent',
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_API_KEY, 'Content-Length': Buffer.byteLength(payload) },
+      timeout: 30000
+    }, resp => {
+      const chunks = [];
+      resp.on('data', c => chunks.push(c));
+      resp.on('end', () => {
+        const text = Buffer.concat(chunks).toString('utf8');
+        if (resp.statusCode !== 200) return reject(new Error('Gemini ' + resp.statusCode + ': ' + text.slice(0, 200)));
+        try {
+          const data = JSON.parse(text);
+          const c = (data.candidates || [])[0] || {};
+          const parts = (c.content || {}).parts || [];
+          resolve(parts.map(p => p.text || '').join('').trim());
+        } catch (e) { reject(new Error('Bad Gemini response')); }
+      });
+    });
+    r.on('timeout', () => r.destroy(new Error('Gemini timed out')));
+    r.on('error', reject);
+    r.end(payload);
+  });
+}
+
+async function handleAssistant(req, res) {
+  if (!GEMINI_API_KEY) return sendJson(res, 503, { success: false, fallback: true, error: 'AI is not configured (GEMINI_API_KEY not set).' });
+  try {
+    const body = await readJsonBody(req);
+    const question = String(body.question || '').slice(0, 1000).trim();
+    if (!question) return sendJson(res, 400, { success: false, error: 'question is required' });
+    const answer = await callGemini(question, body.context || {});
+    if (!answer) return sendJson(res, 502, { success: false, fallback: true, error: 'Empty answer from Gemini' });
+    return sendJson(res, 200, { success: true, answer: answer });
+  } catch (err) {
+    console.error('assistant:', err.message);
+    return sendJson(res, 502, { success: false, fallback: true, error: 'AI request failed' });
+  }
+}
 const FEED_BASE = new URL(setting('SALES_FEED_BASE_URL', 'https://sales.129-121-113-128.sslip.io'));
 const FEED_KEY = setting('SALES_FEED_API_KEY');
 const FEED_CA_FILE = setting('SALES_FEED_CA_FILE');
@@ -383,6 +453,9 @@ function serveStatic(req, res, urlPath) {
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
+
+  // AI assistant (free Gemini layer). POST only; key stays server-side.
+  if (url.pathname === '/api/assistant' && req.method === 'POST') return handleAssistant(req, res);
 
   // Who is signed in (placeholder for a future real login; no session today).
   if (url.pathname === '/api/me') return sendJson(res, 200, { success: true, user: null });
