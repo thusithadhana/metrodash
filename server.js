@@ -150,6 +150,29 @@ function callGroq(question, context, model) {
   });
 }
 
+// Groq renames/retires models over time; if our ids 404, ask which models the
+// key can use and pick a good general chat one.
+function pickGroqModel() {
+  return new Promise((resolve) => {
+    const req = https.request({ hostname: 'api.groq.com', path: '/openai/v1/models', method: 'GET', headers: { 'Authorization': 'Bearer ' + GROQ_API_KEY }, timeout: 8000 }, resp => {
+      const chunks = [];
+      resp.on('data', c => chunks.push(c));
+      resp.on('end', () => {
+        try {
+          if (resp.statusCode !== 200) return resolve(null);
+          const ids = (JSON.parse(Buffer.concat(chunks).toString('utf8')).data || []).map(m => m && m.id).filter(Boolean);
+          const bad = /whisper|tts|guard|embed|vision|audio|moderation/i;
+          const chat = ids.filter(id => !bad.test(id));
+          resolve(chat.find(id => /llama-3\.3-70b/i.test(id)) || chat.find(id => /70b/i.test(id)) || chat.find(id => /llama/i.test(id)) || chat[0] || null);
+        } catch (e) { resolve(null); }
+      });
+    });
+    req.on('timeout', () => req.destroy());
+    req.on('error', () => resolve(null));
+    req.end();
+  });
+}
+
 async function handleAssistant(req, res) {
   if (!GEMINI_API_KEY && !GROQ_API_KEY) return sendJson(res, 503, { success: false, fallback: true, error: 'AI is not configured (no GEMINI_API_KEY or GROQ_API_KEY).' });
   try {
@@ -182,6 +205,7 @@ async function handleAssistant(req, res) {
     if (GROQ_API_KEY) {
       const chain = [];
       [GROQ_MODEL, 'llama-3.3-70b-versatile', 'llama-3.1-8b-instant'].forEach(m => { if (m && !chain.includes(m)) chain.push(m); });
+      let got404 = false;
       for (const m of chain) {
         try {
           const answer = await callGroq(question, context, m);
@@ -190,7 +214,18 @@ async function handleAssistant(req, res) {
         } catch (err) {
           lastErr = err.message;
           const s = err.status || 0;
-          if (s && s !== 404 && s < 500) break;
+          if (s === 404) { got404 = true; continue; }
+          if (s && s < 500) break;
+        }
+      }
+      // If our known ids are all unavailable, discover a current one and retry.
+      if (got404 && !process.env.GROQ_MODEL) {
+        const picked = await pickGroqModel();
+        if (picked) {
+          try {
+            const answer = await callGroq(question, context, picked);
+            if (answer) return sendJson(res, 200, { success: true, answer, provider: 'groq', model: picked });
+          } catch (err) { lastErr = err.message; }
         }
       }
     }
