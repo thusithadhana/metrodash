@@ -60,7 +60,7 @@ const HOST = setting('HOST', '0.0.0.0');
 // Free AI layer for the chatbot (Google Gemini). Key stays server-side; without
 // it the browser uses its built-in engine. Get a free key at aistudio.google.com/apikey.
 const GEMINI_API_KEY = setting('GEMINI_API_KEY');
-const GEMINI_MODEL = setting('GEMINI_MODEL', 'gemini-2.0-flash');
+const GEMINI_MODEL = setting('GEMINI_MODEL', 'gemini-3.8-flash');
 const ASSISTANT_SYSTEM = [
   "You are the \"CSBM Assistant\", a concise analyst inside Metropolitan Technologies' CSBM (copier/printer) dashboard.",
   'You are given a DATA snapshot (JSON) of the live dashboard and a QUESTION from a viewer.',
