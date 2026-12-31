@@ -1,13 +1,14 @@
 /**
- * Free AI layer for the CSBM assistant, via Google's Gemini API.
+ * AI layer for the CSBM assistant.
  *
- * The API key lives only on the server (Cloudflare secret GEMINI_API_KEY) and is
- * never sent to the browser. Without a key this returns 503 {fallback:true} and
- * the browser keeps using its built-in deterministic engine.
- *
- * The browser only calls this for questions its own engine could NOT answer, so
- * the common questions stay instant and free and Gemini's free tier is plenty.
- * Get a free key at https://aistudio.google.com/apikey (Google AI Studio).
+ * Tries Google Gemini first (free tier); if Gemini fails or its quota is
+ * exhausted (429), it automatically falls back to Groq (also free, with much
+ * more generous limits). Keys live ONLY on the server (Cloudflare secrets
+ * GEMINI_API_KEY / GROQ_API_KEY) and are never sent to the browser. With no key
+ * configured this returns 503 {fallback:true} and the browser keeps using its
+ * built-in deterministic engine.
+ *   Gemini key: https://aistudio.google.com/apikey
+ *   Groq key:   https://console.groq.com/keys
  */
 
 const SYSTEM = [
@@ -19,69 +20,109 @@ const SYSTEM = [
   'Scope is this dashboard: CSBM revenue, departments, debtors, service technicians, sales, pipeline, field sales and people. For anything clearly unrelated (weather, general trivia, etc.), reply in ONE friendly sentence that you focus on the CSBM dashboard and offer what you can show \u2014 never stay silent or leave it blank.'
 ].join(' ');
 
-const ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models/';
+const GEMINI_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models/';
+const GROQ_ENDPOINT = 'https://api.groq.com/openai/v1/chat/completions';
 
-function extractText(data) {
+function userPrompt(context, question) {
+  return 'DATA (live dashboard snapshot):\n' + JSON.stringify(context || {}) + '\n\nQUESTION: ' + question;
+}
+
+function timer(ms) {
+  const ac = new AbortController();
+  const id = setTimeout(function () { ac.abort(); }, ms);
+  return { signal: ac.signal, clear: function () { clearTimeout(id); } };
+}
+
+// Each returns { answer } on success, or { error, status? } on failure.
+async function askGemini(key, model, prompt) {
+  const t = timer(12000);
   try {
-    var c = (data.candidates || [])[0] || {};
-    var parts = (c.content || {}).parts || [];
-    return parts.map(function (p) { return p.text || ''; }).join('').trim();
-  } catch (e) { return ''; }
+    const r = await fetch(GEMINI_ENDPOINT + encodeURIComponent(model) + ':generateContent', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+      body: JSON.stringify({
+        system_instruction: { parts: [{ text: SYSTEM }] },
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        generationConfig: { maxOutputTokens: 800, temperature: 0.3 }
+      }),
+      signal: t.signal
+    });
+    t.clear();
+    if (!r.ok) { const b = await r.text(); return { status: r.status, error: 'Gemini ' + r.status + ' (' + model + '): ' + b.slice(0, 140) }; }
+    const data = await r.json();
+    const c = (data.candidates || [])[0] || {};
+    const parts = (c.content || {}).parts || [];
+    const answer = parts.map(function (p) { return p.text || ''; }).join('').trim();
+    return answer ? { answer: answer } : { error: 'Empty answer (' + model + ')' };
+  } catch (e) {
+    t.clear();
+    return { error: (e && e.name === 'AbortError') ? ('Timeout (' + model + ')') : ('Request failed (' + model + ')') };
+  }
+}
+
+async function askGroq(key, model, prompt) {
+  const t = timer(12000);
+  try {
+    const r = await fetch(GROQ_ENDPOINT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key },
+      body: JSON.stringify({
+        model: model,
+        messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: prompt }],
+        max_tokens: 800, temperature: 0.3
+      }),
+      signal: t.signal
+    });
+    t.clear();
+    if (!r.ok) { const b = await r.text(); return { status: r.status, error: 'Groq ' + r.status + ' (' + model + '): ' + b.slice(0, 140) }; }
+    const data = await r.json();
+    const text = String((((data.choices || [])[0] || {}).message || {}).content || '').trim();
+    return text ? { answer: text } : { error: 'Empty answer (Groq ' + model + ')' };
+  } catch (e) {
+    t.clear();
+    return { error: (e && e.name === 'AbortError') ? ('Timeout (Groq ' + model + ')') : ('Request failed (Groq ' + model + ')') };
+  }
 }
 
 export async function onAssistantPost({ request, env }) {
   const json = (status, obj) => new Response(JSON.stringify(obj), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
-  const key = env.GEMINI_API_KEY;
-  if (!key) return json(503, { success: false, fallback: true, error: 'AI is not configured (GEMINI_API_KEY not set).' });
+  const geminiKey = env.GEMINI_API_KEY;
+  const groqKey = env.GROQ_API_KEY;
+  if (!geminiKey && !groqKey) return json(503, { success: false, fallback: true, error: 'AI is not configured (no GEMINI_API_KEY or GROQ_API_KEY).' });
 
   let body;
   try { body = await request.json(); } catch (e) { return json(400, { success: false, error: 'Invalid JSON body' }); }
   const question = String((body && body.question) || '').slice(0, 1000).trim();
   if (!question) return json(400, { success: false, error: 'question is required' });
+  const prompt = userPrompt(body.context, question);
 
-  // Model fallback chain: the configured model first, then stable alternates.
-  // A model can be retired (404) or overloaded (503/429) at any time, so we try
-  // the next one instead of leaving the chat hanging. Deduped, order preserved.
-  const chain = [];
-  [env.GEMINI_MODEL, 'gemini-3.8-flash', 'gemini-2.5-flash', 'gemini-flash-latest'].forEach(function (m) {
-    if (m && chain.indexOf(m) === -1) chain.push(m);
-  });
+  let lastErr = 'No provider responded';
 
-  const payload = JSON.stringify({
-    system_instruction: { parts: [{ text: SYSTEM }] },
-    contents: [{ role: 'user', parts: [{ text: 'DATA (live dashboard snapshot):\n' + JSON.stringify(body.context || {}) + '\n\nQUESTION: ' + question }] }],
-    generationConfig: { maxOutputTokens: 800, temperature: 0.3 }
-  });
-
-  let lastErr = 'No model responded';
-  for (let i = 0; i < chain.length; i++) {
-    const m = chain[i];
-    const ac = new AbortController();
-    const to = setTimeout(function () { ac.abort(); }, 12000); // never hang the chat
-    try {
-      const r = await fetch(ENDPOINT + encodeURIComponent(m) + ':generateContent', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-        body: payload,
-        signal: ac.signal
-      });
-      clearTimeout(to);
-      if (r.ok) {
-        const answer = extractText(await r.json());
-        if (answer) return json(200, { success: true, answer: answer, model: m });
-        lastErr = 'Empty answer (' + m + ')';
-        continue; // try the next model
-      }
-      const t = await r.text();
-      lastErr = 'Gemini ' + r.status + ' (' + m + '): ' + t.slice(0, 160);
-      // 404 retired, 429 rate-limited, 5xx overloaded -> try the next model.
-      // Other 4xx (bad key/request) won't be fixed by another model -> stop.
-      if (r.status !== 404 && r.status !== 429 && r.status < 500) break;
-    } catch (e) {
-      clearTimeout(to);
-      lastErr = (e && e.name === 'AbortError') ? ('Timeout (' + m + ')') : ('Request failed (' + m + ')');
-      // network error or timeout -> try the next model
+  // 1) Gemini first (free). Try the configured model, then stable alternates for a
+  //    retired (404) or overloaded (503) model. A 429 means the quota is exhausted,
+  //    so stop trying Gemini and let Groq take over.
+  if (geminiKey) {
+    const models = [];
+    [env.GEMINI_MODEL, 'gemini-2.5-flash', 'gemini-flash-latest'].forEach(function (m) { if (m && models.indexOf(m) === -1) models.push(m); });
+    for (let i = 0; i < models.length; i++) {
+      const res = await askGemini(geminiKey, models[i], prompt);
+      if (res.answer) return json(200, { success: true, answer: res.answer, provider: 'gemini', model: models[i] });
+      lastErr = res.error;
+      if (res.status && res.status !== 404 && res.status < 500) break; // 429/4xx -> stop Gemini, go to Groq
     }
   }
+
+  // 2) Groq fallback (free, generous) when Gemini failed or its quota is used up.
+  if (groqKey) {
+    const models = [];
+    [env.GROQ_MODEL, 'llama-3.3-70b-versatile', 'llama-3.1-8b-instant'].forEach(function (m) { if (m && models.indexOf(m) === -1) models.push(m); });
+    for (let i = 0; i < models.length; i++) {
+      const res = await askGroq(groqKey, models[i], prompt);
+      if (res.answer) return json(200, { success: true, answer: res.answer, provider: 'groq', model: models[i] });
+      lastErr = res.error;
+      if (res.status && res.status !== 404 && res.status < 500) break;
+    }
+  }
+
   return json(502, { success: false, fallback: true, error: lastErr });
 }
