@@ -13,6 +13,7 @@
 import { onRequestGet as salesFeed } from './sales-feed.js';
 import { onRequestGet as salesAvatar } from './sales-avatar.js';
 import { onVisitsGet as salesVisits, onVisitPhotoGet as salesVisitPhoto } from './sales-visits.js';
+import { onAssistantPost } from './gemini.js';
 
 const ROUTES = {
   '/api/sales/feed': salesFeed,
@@ -24,6 +25,9 @@ const ROUTES = {
 export default {
   async fetch(request, env) {
     const { pathname } = new URL(request.url);
+
+    // AI assistant (free Gemini layer). POST only; key stays server-side.
+    if (pathname === '/api/assistant' && request.method === 'POST') return onAssistantPost({ request, env });
 
     // Sign-in placeholder for a future real login (no session today).
     if (pathname === '/api/me') return new Response(JSON.stringify({ success: true, user: null }), { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
