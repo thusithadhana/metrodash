@@ -263,20 +263,20 @@ const Analytics = (() => {
     const all = clean(D.technicianOldJobsList);
     const last = all.map(t => t.lastJobReceived).filter(Boolean).sort().pop();
     const old = all.filter(t => isTechnician(t.technician) && (!last || (t.lastJobReceived && daysBetween(t.lastJobReceived, last) <= ACTIVE_DAYS)));
-    const oldList = (count, oldest, ages) => {
+    // Jobs of the last 30 days that are not closed: breakdowns after a week, services from the first day.
+    const oldList = (count, overWeek, oldest, received, closed) => {
       const list = old.filter(t => t[count] > 0).map(t => ({
-        raw: t.technician, name: titleCase(t.technician), department: t.department, count: t[count], oldest: t[oldest],
-        ages: ages.map(([label, k]) => ({ label, count: t[k] })).filter(a => a.count > 0)
+        raw: t.technician, name: titleCase(t.technician), department: t.department, count: t[count], overWeek: t[overWeek], oldest: t[oldest], received: t[received], closed: t[closed]
       })).sort((a, b) => b.count - a.count || b.oldest - a.oldest);
-      return { list, total: sum(list, 'count'), over90: sum(old, ages[ages.length - 1][1]), people: new Set(list.map(r => r.raw)).size };
+      return { list, total: sum(list, 'count'), received: sum(old, received), closed: sum(old, closed), people: new Set(list.map(r => r.raw)).size };
     };
     return {
       ready: visits.length > 0,
       days, jobs: visits.length, onMap: visits.filter(v => v.latitude != null).length,
       people: new Set(days.map(g => g.raw)).size,
       newestDay: dayText(newest), newestJobs: onNewest.reduce((a, g) => a + g.jobs.length, 0), newestPeople: new Set(onNewest.map(g => g.raw)).size,
-      breakdowns: oldList('breakdowns', 'oldestBreakdownDays', [['8-30 days', 'breakdowns8To30'], ['31-90 days', 'breakdowns31To90'], ['over 90 days', 'breakdownsOver90']]),
-      services: oldList('services', 'oldestServiceDays', [['31-90 days', 'services31To90'], ['over 90 days', 'servicesOver90']])
+      breakdowns: oldList('breakdownsWaiting', 'breakdownsWaiting', 'oldestBreakdownDays', 'breakdownsReceived', 'breakdownsClosed'),
+      services: oldList('servicesWaiting', 'servicesOverWeek', 'oldestServiceDays', 'servicesReceived', 'servicesClosed')
     };
   }
 
@@ -458,7 +458,7 @@ const Analytics = (() => {
     if (E.breakdowns.total > 0) {
       const worst = E.breakdowns.list[0];
       add('warning', 'Field service', 'Breakdowns open for more than a week',
-        `${E.breakdowns.total.toLocaleString('en-US')} breakdowns with ${E.breakdowns.people} active engineers; ${E.breakdowns.over90.toLocaleString('en-US')} are older than 90 days. ${worst.name} has the most: ${worst.count.toLocaleString('en-US')}.`, 'engineers');
+        `${E.breakdowns.total.toLocaleString('en-US')} breakdowns with ${E.breakdowns.people} active engineers, received in the last 30 days and still open after a week. ${worst.name} has the most: ${worst.count.toLocaleString('en-US')}.`, 'engineers');
     }
 
     const Fl = m.field;

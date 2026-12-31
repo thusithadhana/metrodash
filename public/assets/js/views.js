@@ -342,22 +342,22 @@ const Views = (() => {
   function engineers(m) {
     const E = m.engineers, B = E.breakdowns, V = E.services;
     const share = (a, b) => pct(Analytics.pct(a, b), 0);
-    const oldCard = (title, O, color, sub) => {
+    const oldCard = (title, O, color, line) => {
       const max = O.list[0] ? O.list[0].count : 1;
       return card(title, `<div class="lb">${O.list.slice(0, 10).map((r, i) => lbRow(r, i, {
         value: `${int(r.count)}<small>oldest ${int(r.oldest)} days</small>`,
-        sub: `${esc(r.department)} · ${r.ages.map(a => `${a.label}: ${int(a.count)}`).join(' · ')}`, share: (r.count / max) * 100, color, attention: true
-      })).join('')}</div>`, { span: 'span-6', needs: ['technicianOldJobsList'], sub: `Needs attention · ${Math.min(10, O.list.length)} of ${O.list.length} · ${sub}` });
+        sub: `${esc(r.department)} · ${line(r)}`, share: (r.count / max) * 100, color, attention: true
+      })).join('')}</div>`, { span: 'span-6', needs: ['technicianOldJobsList'], sub: `Needs attention · ${Math.min(10, O.list.length)} of ${O.list.length} engineers · last 30 days` });
     };
     const busiest = [...E.days].sort((a, b) => b.jobs.length - a.jobs.length);
     const most = busiest[0] ? busiest[0].jobs.length : 1;
     return `<div class="grid">
       ${engineersMap()}
       ${kpi({ ic: 'check', needs: ['technicianVisitsList'], label: `Jobs closed on ${esc(E.newestDay || 'the last day')}`, value: cu(E.newestJobs, 'int', 'e.new'), color: 'var(--s3)', sub: `By ${E.newestPeople} engineers`, span: 'span-4' })}
-      ${kpi({ ic: 'alert', needs: ['technicianOldJobsList'], label: 'Breakdowns open over 1 week', value: cu(B.total, 'int', 'e.bd'), color: 'var(--critical)', sub: `${int(B.over90)} over 90 days (${share(B.over90, B.total)}) · ${B.people} engineers`, span: 'span-4' })}
-      ${kpi({ ic: 'clock', needs: ['technicianOldJobsList'], label: 'Service jobs open over 1 month', value: cu(V.total, 'int', 'e.sv'), color: 'var(--warning)', sub: `${int(V.over90)} over 90 days (${share(V.over90, V.total)}) · ${V.people} engineers`, span: 'span-4' })}
-      ${oldCard('Breakdowns not closed after 1 week', B, 'var(--critical)', 'active engineers')}
-      ${oldCard('Service jobs not closed after 1 month', V, 'var(--warning)', 'active engineers')}
+      ${kpi({ ic: 'alert', needs: ['technicianOldJobsList'], label: 'Breakdowns waiting 8-30 days', value: cu(B.total, 'int', 'e.bd'), color: 'var(--critical)', sub: `${int(B.closed)} of ${int(B.received)} closed in 30 days (${share(B.closed, B.received)})`, span: 'span-4' })}
+      ${kpi({ ic: 'clock', needs: ['technicianOldJobsList'], label: 'Service jobs not closed, 30 days', value: cu(V.total, 'int', 'e.sv'), color: 'var(--warning)', sub: `${int(V.closed)} of ${int(V.received)} closed in 30 days (${share(V.closed, V.received)})`, span: 'span-4' })}
+      ${oldCard('Breakdowns not closed after 1 week', B, 'var(--critical)', r => `closed ${int(r.closed)} of ${int(r.received)} in 30 days`)}
+      ${oldCard('Service jobs not closed', V, 'var(--warning)', r => `over 1 week: ${int(r.overWeek)}`)}
       ${card('Most jobs closed on the last working day', `<div class="em-two">${busiest.slice(0, 10).map((g, i) => lbRow(g, i, {
         value: `${g.jobs.length} closed<small>${g.avgTaken == null ? '' : `avg ${g.avgTaken.toFixed(1)} days from call`}</small>`,
         sub: `${esc(g.department)} · ${esc(g.dayText)} · ${g.onMap} on the map`, share: (g.jobs.length / most) * 100, color: 'var(--s3)'

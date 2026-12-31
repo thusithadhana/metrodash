@@ -399,8 +399,9 @@ const GoogleSheetsAPI = {
         case "TECHNICIAN_OLD_JOBS":
           DashboardData.technicianOldJobsList = dataRows.map(cols => ({
             technician: (cols[0] || "").trim(), department: (cols[1] || "").trim(),
-            breakdowns: this.cleanNumber(cols[2]), breakdowns8To30: this.cleanNumber(cols[3]), breakdowns31To90: this.cleanNumber(cols[4]), breakdownsOver90: this.cleanNumber(cols[5]), oldestBreakdownDays: this.cleanNumber(cols[6]),
-            services: this.cleanNumber(cols[7]), services31To90: this.cleanNumber(cols[8]), servicesOver90: this.cleanNumber(cols[9]), oldestServiceDays: this.cleanNumber(cols[10]),
+            // Only jobs received in the last 30 days; the columns with older ones are left out.
+            breakdownsReceived: this.cleanNumber(cols[12]), breakdownsClosed: this.cleanNumber(cols[13]), breakdownsWaiting: this.cleanNumber(cols[3]), oldestBreakdownDays: this.cleanNumber(cols[14]),
+            servicesReceived: this.cleanNumber(cols[15]), servicesClosed: this.cleanNumber(cols[16]), servicesWaiting: this.cleanNumber(cols[17]) + this.cleanNumber(cols[18]), servicesOverWeek: this.cleanNumber(cols[18]), oldestServiceDays: this.cleanNumber(cols[19]),
             lastJobReceived: this.isIsoDay(cols[11]) ? cols[11].trim() : null
           })).filter(it => !this.isTotalOrEmpty(it.technician));
           break;
