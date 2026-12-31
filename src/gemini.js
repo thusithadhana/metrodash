@@ -60,6 +60,25 @@ async function askGemini(key, model, prompt) {
   }
 }
 
+// Groq occasionally retires/renames models, so if our known ids 404 we ask Groq
+// which models the key can actually use and pick a good general chat one.
+async function pickGroqModel(key) {
+  const t = timer(8000);
+  try {
+    const r = await fetch('https://api.groq.com/openai/v1/models', { headers: { 'Authorization': 'Bearer ' + key }, signal: t.signal });
+    t.clear();
+    if (!r.ok) return null;
+    const data = await r.json();
+    const ids = (data.data || []).map(function (m) { return m && m.id; }).filter(Boolean);
+    const bad = /whisper|tts|guard|embed|vision|audio|moderation/i;
+    const chat = ids.filter(function (id) { return !bad.test(id); });
+    return chat.find(function (id) { return /llama-3\.3-70b/i.test(id); })
+      || chat.find(function (id) { return /70b/i.test(id); })
+      || chat.find(function (id) { return /llama/i.test(id); })
+      || chat[0] || null;
+  } catch (e) { t.clear(); return null; }
+}
+
 async function askGroq(key, model, prompt) {
   const t = timer(12000);
   try {
@@ -116,11 +135,22 @@ export async function onAssistantPost({ request, env }) {
   if (groqKey) {
     const models = [];
     [env.GROQ_MODEL, 'llama-3.3-70b-versatile', 'llama-3.1-8b-instant'].forEach(function (m) { if (m && models.indexOf(m) === -1) models.push(m); });
+    let got404 = false;
     for (let i = 0; i < models.length; i++) {
       const res = await askGroq(groqKey, models[i], prompt);
       if (res.answer) return json(200, { success: true, answer: res.answer, provider: 'groq', model: models[i] });
       lastErr = res.error;
-      if (res.status && res.status !== 404 && res.status < 500) break;
+      if (res.status === 404) { got404 = true; continue; } // model renamed/retired -> try next
+      if (res.status && res.status < 500) break;            // bad key / other 4xx -> stop
+    }
+    // If our known model ids are all unavailable, discover a current one and retry.
+    if (got404 && !env.GROQ_MODEL) {
+      const picked = await pickGroqModel(groqKey);
+      if (picked) {
+        const res = await askGroq(groqKey, picked, prompt);
+        if (res.answer) return json(200, { success: true, answer: res.answer, provider: 'groq', model: picked });
+        lastErr = res.error || lastErr;
+      }
     }
   }
 
